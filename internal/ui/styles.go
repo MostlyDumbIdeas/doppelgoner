@@ -35,6 +35,19 @@ type Styles struct {
 	DialogButtonSel lipgloss.Style
 	Cursor          lipgloss.Style
 	HighContrast    bool
+
+	PanelBorder        lipgloss.Style
+	PanelBorderFocused lipgloss.Style
+	PanelTitle         lipgloss.Style
+	PanelTitleFocused  lipgloss.Style
+	FileSelected       lipgloss.Style
+	PreviewLabel       lipgloss.Style
+	PreviewValue       lipgloss.Style
+	PreviewDivider     lipgloss.Style
+	PreviewHex         lipgloss.Style
+	SearchInput        lipgloss.Style
+	SearchPrompt       lipgloss.Style
+	SearchNoMatch      lipgloss.Style
 }
 
 func NewStyles(highContrast bool) *Styles {
@@ -166,6 +179,54 @@ func (s *Styles) initColorStyles() {
 	s.Cursor = lipgloss.NewStyle().
 		Foreground(cyan).
 		Bold(true)
+
+	s.PanelBorder = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(gray)
+
+	s.PanelBorderFocused = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(cyan)
+
+	s.PanelTitle = lipgloss.NewStyle().
+		Foreground(gray).
+		Bold(true).
+		Padding(0, 1)
+
+	s.PanelTitleFocused = lipgloss.NewStyle().
+		Foreground(cyan).
+		Bold(true).
+		Padding(0, 1)
+
+	s.FileSelected = lipgloss.NewStyle().
+		Background(blue).
+		Foreground(white)
+
+	s.PreviewLabel = lipgloss.NewStyle().
+		Foreground(gray).
+		Bold(true)
+
+	s.PreviewValue = lipgloss.NewStyle().
+		Foreground(white)
+
+	s.PreviewDivider = lipgloss.NewStyle().
+		Foreground(gray)
+
+	s.PreviewHex = lipgloss.NewStyle().
+		Foreground(gray)
+
+	s.SearchInput = lipgloss.NewStyle().
+		Foreground(white).
+		Background(darkGray).
+		Padding(0, 1)
+
+	s.SearchPrompt = lipgloss.NewStyle().
+		Foreground(cyan).
+		Bold(true)
+
+	s.SearchNoMatch = lipgloss.NewStyle().
+		Foreground(yellow).
+		Italic(true)
 }
 
 func (s *Styles) initHighContrastStyles() {
@@ -250,6 +311,44 @@ func (s *Styles) initHighContrastStyles() {
 
 	s.Cursor = lipgloss.NewStyle().
 		Bold(true)
+
+	s.PanelBorder = lipgloss.NewStyle().
+		Border(lipgloss.NormalBorder())
+
+	s.PanelBorderFocused = lipgloss.NewStyle().
+		Border(lipgloss.NormalBorder()).
+		Bold(true)
+
+	s.PanelTitle = lipgloss.NewStyle().
+		Bold(true).
+		Padding(0, 1)
+
+	s.PanelTitleFocused = lipgloss.NewStyle().
+		Bold(true).
+		Reverse(true).
+		Padding(0, 1)
+
+	s.FileSelected = lipgloss.NewStyle().
+		Reverse(true)
+
+	s.PreviewLabel = lipgloss.NewStyle().
+		Bold(true)
+
+	s.PreviewValue = lipgloss.NewStyle()
+
+	s.PreviewDivider = lipgloss.NewStyle()
+
+	s.PreviewHex = lipgloss.NewStyle()
+
+	s.SearchInput = lipgloss.NewStyle().
+		Reverse(true).
+		Padding(0, 1)
+
+	s.SearchPrompt = lipgloss.NewStyle().
+		Bold(true)
+
+	s.SearchNoMatch = lipgloss.NewStyle().
+		Italic(true)
 }
 
 func (s *Styles) ActionStyle(action scan.FileAction) lipgloss.Style {

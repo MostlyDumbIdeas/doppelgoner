@@ -30,6 +30,20 @@ const (
 	ScreenHelp
 )
 
+type Panel int
+
+const (
+	PanelGroups Panel = iota
+	PanelFiles
+	PanelPreview
+)
+
+const (
+	minGroupPanelWidth   = 22
+	minFilePanelWidth    = 30
+	minPreviewPanelWidth = 25
+)
+
 type ClipboardWriter interface {
 	Available() bool
 	Write(text string) error
@@ -62,10 +76,8 @@ type Model struct {
 	reclaimable      int64
 	cursor           int
 	fileCursor       int
-	expanded         map[int]bool
 	fileActions      map[string]scan.FileAction
 	viewport         viewport.Model
-	viewportContent  string
 	width            int
 	height           int
 	screen           Screen
@@ -86,6 +98,24 @@ type Model struct {
 	statusMsg        string
 	clipboard        ClipboardWriter
 	scanErrors       []scan.ScanError
+
+	focusedPanel      Panel
+	groupViewport     viewport.Model
+	fileViewport      viewport.Model
+	previewViewport   viewport.Model
+	groupPanelWidth   int
+	filePanelWidth    int
+	previewPanelWidth int
+	previewPath       string
+	previewContent    string
+	previewRequestID  uint64
+	groupScrollOffset int
+	fileScrollOffset  int
+
+	searchMode     bool
+	searchQuery    string
+	filteredGroups []int
+	searchActive   bool
 }
 
 type execQueueItem struct {
@@ -107,37 +137,44 @@ type fileOpResultMsg struct {
 }
 type clearStatusMsg struct{}
 
+type previewLoadedMsg struct {
+	path      string
+	info      *PreviewInfo
+	err       error
+	requestID uint64
+}
+
 func NewModel(result *scan.ScanResult, cfg *config.Config) Model {
 	highContrast := cfg.HighContrast || os.Getenv("NO_COLOR") != ""
 
 	homeDir, _ := os.UserHomeDir()
 
 	m := Model{
-		phase:        scan.PhaseComplete,
-		groups:       result.Groups,
-		totalSize:    result.TotalSize,
-		reclaimable:  result.Reclaimable,
-		cursor:       0,
-		fileCursor:   0,
-		expanded:     make(map[int]bool),
-		fileActions:  make(map[string]scan.FileAction),
-		screen:       ScreenGroups,
-		highContrast: highContrast,
-		styles:       NewStyles(highContrast),
-		keys:         DefaultKeyMap(),
-		help:         help.New(),
-		trasher:      trash.NewTrasher(),
-		homeDir:      homeDir,
-		clipboard:    newRealClipboard(),
-		scanErrors:   result.Errors,
+		phase:          scan.PhaseComplete,
+		groups:         result.Groups,
+		totalSize:      result.TotalSize,
+		reclaimable:    result.Reclaimable,
+		cursor:         0,
+		fileCursor:     0,
+		fileActions:    make(map[string]scan.FileAction),
+		screen:         ScreenGroups,
+		highContrast:   highContrast,
+		styles:         NewStyles(highContrast),
+		keys:           DefaultKeyMap(),
+		help:           help.New(),
+		trasher:        trash.NewTrasher(),
+		homeDir:        homeDir,
+		clipboard:      newRealClipboard(),
+		scanErrors:     result.Errors,
+		focusedPanel:   PanelGroups,
+		previewContent: "No file selected",
 	}
 
 	if len(result.Groups) == 0 {
 		return m
 	}
 
-	for i, g := range result.Groups {
-		m.expanded[i] = false
+	for _, g := range result.Groups {
 		for _, f := range g.Files {
 			m.fileActions[f.Path] = scan.ActionKeep
 		}
@@ -159,7 +196,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cmd != nil {
 			cmds = append(cmds, cmd)
 		}
-		m.updateViewportContent()
 
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -172,17 +208,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			contentHeight = 1
 		}
 
+		m.calculatePanelWidths()
+
 		if !m.ready {
 			m.viewport = viewport.New(m.width, contentHeight)
 			m.viewport.YPosition = headerHeight
+
+			m.groupViewport = viewport.New(m.groupPanelWidth-2, contentHeight)
+			m.fileViewport = viewport.New(m.filePanelWidth-2, contentHeight)
+			m.previewViewport = viewport.New(m.previewPanelWidth-2, contentHeight)
+
 			m.ready = true
 		} else {
 			m.viewport.Width = m.width
 			m.viewport.Height = contentHeight
+
+			m.groupViewport.Width = m.groupPanelWidth - 2
+			m.groupViewport.Height = contentHeight
+			m.fileViewport.Width = m.filePanelWidth - 2
+			m.fileViewport.Height = contentHeight
+			m.previewViewport.Width = m.previewPanelWidth - 2
+			m.previewViewport.Height = contentHeight
 		}
 
 		m.help.Width = m.width
-		m.updateViewportContent()
 
 	case execProgressMsg:
 		m.execProgress = scan.ExecutionProgress(msg)
@@ -222,47 +271,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case clearStatusMsg:
 		m.statusMsg = ""
+
+	case previewLoadedMsg:
+		if msg.requestID == m.previewRequestID && msg.path == m.previewPath {
+			if msg.err != nil {
+				m.previewContent = "Error: " + msg.err.Error()
+			} else if msg.info != nil {
+				m.previewContent = m.formatPreview(msg.info)
+			}
+		}
 	}
 
 	return m, tea.Batch(cmds...)
-}
-
-func (m *Model) updateViewportContent() {
-	if !m.ready || m.screen != ScreenGroups {
-		return
-	}
-	content := m.renderGroupList()
-	if content != m.viewportContent {
-		cursorLine := m.calculateCursorLine()
-		m.viewportContent = content
-		m.viewport.SetContent(content)
-		m.ensureCursorVisible(cursorLine)
-	}
-}
-
-func (m *Model) calculateCursorLine() int {
-	line := 0
-	for i := 0; i < m.cursor && i < len(m.groups); i++ {
-		line++
-		if m.expanded[i] {
-			line += len(m.groups[i].Files)
-		}
-	}
-	if m.cursor < len(m.groups) {
-		line++
-		if m.expanded[m.cursor] {
-			line += m.fileCursor
-		}
-	}
-	return line
-}
-
-func (m *Model) ensureCursorVisible(cursorLine int) {
-	if cursorLine < m.viewport.YOffset {
-		m.viewport.SetYOffset(cursorLine)
-	} else if cursorLine >= m.viewport.YOffset+m.viewport.Height {
-		m.viewport.SetYOffset(cursorLine - m.viewport.Height + 1)
-	}
 }
 
 func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
@@ -319,6 +339,24 @@ func (m *Model) handleCompleteKeys(msg tea.KeyMsg) tea.Cmd {
 }
 
 func (m *Model) handleGroupsKeys(msg tea.KeyMsg) tea.Cmd {
+	if m.searchMode {
+		cmd, handled := m.handleSearchKeys(msg)
+		if handled {
+			return cmd
+		}
+	}
+
+	if m.searchActive && key.Matches(msg, m.keys.Cancel) {
+		m.searchActive = false
+		m.searchQuery = ""
+		m.filteredGroups = nil
+		m.cursor = 0
+		m.fileCursor = 0
+		m.groupScrollOffset = 0
+		m.fileScrollOffset = 0
+		return nil
+	}
+
 	if len(m.groups) == 0 {
 		switch {
 		case key.Matches(msg, m.keys.Quit):
@@ -338,21 +376,49 @@ func (m *Model) handleGroupsKeys(msg tea.KeyMsg) tea.Cmd {
 		m.screenBeforeHelp = m.screen
 		m.screen = ScreenHelp
 
+	case key.Matches(msg, m.keys.Search):
+		m.searchMode = true
+		m.searchQuery = ""
+		return nil
+
+	case key.Matches(msg, m.keys.NextPanel):
+		m.focusNextPanel()
+		return m.updatePreviewIfNeeded()
+
+	case key.Matches(msg, m.keys.PrevPanel):
+		m.focusPreviousPanel()
+		return m.updatePreviewIfNeeded()
+
+	case key.Matches(msg, m.keys.Left):
+		m.focusPreviousPanel()
+		return m.updatePreviewIfNeeded()
+
+	case key.Matches(msg, m.keys.Right):
+		m.focusNextPanel()
+		return m.updatePreviewIfNeeded()
+
 	case key.Matches(msg, m.keys.Up):
-		m.moveCursorUp()
+		m.handlePanelUp()
+		return m.updatePreviewIfNeeded()
 
 	case key.Matches(msg, m.keys.Down):
-		m.moveCursorDown()
+		m.handlePanelDown()
+		return m.updatePreviewIfNeeded()
 
 	case key.Matches(msg, m.keys.PageUp):
 		m.pageUp()
+		return m.updatePreviewIfNeeded()
 
 	case key.Matches(msg, m.keys.PageDown):
 		m.pageDown()
+		return m.updatePreviewIfNeeded()
 
 	case key.Matches(msg, m.keys.Home):
 		m.cursor = 0
 		m.fileCursor = 0
+		m.groupScrollOffset = 0
+		m.fileScrollOffset = 0
+		return m.updatePreviewIfNeeded()
 
 	case key.Matches(msg, m.keys.End):
 		m.cursor = len(m.groups) - 1
@@ -360,45 +426,44 @@ func (m *Model) handleGroupsKeys(msg tea.KeyMsg) tea.Cmd {
 			m.cursor = 0
 		}
 		m.fileCursor = 0
+		m.fileScrollOffset = 0
+		m.ensureGroupCursorVisible()
+		return m.updatePreviewIfNeeded()
 
 	case key.Matches(msg, m.keys.Expand):
-		if m.cursor < len(m.groups) {
-			m.expanded[m.cursor] = !m.expanded[m.cursor]
+		if m.focusedPanel == PanelGroups && m.cursor < len(m.groups) {
+			m.focusedPanel = PanelFiles
 			m.fileCursor = 0
+			m.fileScrollOffset = 0
+			return m.updatePreviewIfNeeded()
 		}
 
-	case key.Matches(msg, m.keys.NextFile):
-		m.nextFile()
-
-	case key.Matches(msg, m.keys.PrevFile):
-		m.prevFile()
-
 	case key.Matches(msg, m.keys.Keep):
-		return m.setCurrentFileAction(scan.ActionKeep)
+		return m.setCurrentFileActionForPanel(scan.ActionKeep)
 
 	case key.Matches(msg, m.keys.Trash):
-		return m.toggleCurrentFileAction(scan.ActionTrash)
+		return m.toggleCurrentFileActionForPanel(scan.ActionTrash)
 
 	case key.Matches(msg, m.keys.Delete):
-		return m.toggleCurrentFileAction(scan.ActionDelete)
+		return m.toggleCurrentFileActionForPanel(scan.ActionDelete)
 
 	case key.Matches(msg, m.keys.TrashAllGroup):
 		m.trashAllInGroup()
 
 	case key.Matches(msg, m.keys.CycleAction):
-		return m.cycleCurrentFileAction()
+		return m.cycleCurrentFileActionForPanel()
 
 	case key.Matches(msg, m.keys.ResetGroup):
 		m.resetGroupActions()
 
 	case key.Matches(msg, m.keys.CopyPath):
-		return m.copyCurrentFilePath()
+		return m.copyCurrentFilePathForPanel()
 
 	case key.Matches(msg, m.keys.OpenFile):
-		return m.openCurrentFile()
+		return m.openCurrentFileForPanel()
 
 	case key.Matches(msg, m.keys.OpenDir):
-		return m.openCurrentFileDir()
+		return m.openCurrentFileDirForPanel()
 
 	case key.Matches(msg, m.keys.Apply):
 		if m.validateActions() {
@@ -414,49 +479,105 @@ func (m *Model) handleGroupsKeys(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) moveCursorUp() {
-	if m.expanded[m.cursor] && m.fileCursor > 0 {
-		m.fileCursor--
+func (m *Model) handleSearchKeys(msg tea.KeyMsg) (tea.Cmd, bool) {
+	switch msg.Type {
+	case tea.KeyEsc:
+		m.searchMode = false
+		m.searchQuery = ""
+		m.searchActive = false
+		m.filteredGroups = nil
+		m.cursor = 0
+		m.fileCursor = 0
+		m.groupScrollOffset = 0
+		m.fileScrollOffset = 0
+		return nil, true
+
+	case tea.KeyEnter:
+		m.searchMode = false
+		if len(m.searchQuery) > 0 {
+			m.searchActive = true
+			m.updateFilteredGroups()
+			if len(m.filteredGroups) > 0 {
+				m.cursor = 0
+				m.fileCursor = 0
+				m.groupScrollOffset = 0
+				m.fileScrollOffset = 0
+			}
+		} else {
+			m.searchActive = false
+			m.filteredGroups = nil
+		}
+		return nil, true
+
+	case tea.KeyBackspace:
+		if len(m.searchQuery) > 0 {
+			m.searchQuery = m.searchQuery[:len(m.searchQuery)-1]
+			m.updateFilteredGroups()
+			m.cursor = 0
+			m.fileCursor = 0
+			m.groupScrollOffset = 0
+		}
+		return nil, true
+
+	case tea.KeyRunes:
+		m.searchQuery += string(msg.Runes)
+		m.updateFilteredGroups()
+		m.cursor = 0
+		m.fileCursor = 0
+		m.groupScrollOffset = 0
+		return nil, true
+
+	default:
+		return nil, false
+	}
+}
+
+func (m *Model) updateFilteredGroups() {
+	if m.searchQuery == "" {
+		m.filteredGroups = nil
 		return
 	}
 
-	if m.cursor > 0 {
-		m.cursor--
-		if m.expanded[m.cursor] {
-			m.fileCursor = len(m.groups[m.cursor].Files) - 1
-		} else {
-			m.fileCursor = 0
+	query := strings.ToLower(m.searchQuery)
+	m.filteredGroups = nil
+
+	for i, g := range m.groups {
+		for _, f := range g.Files {
+			if strings.Contains(strings.ToLower(f.Path), query) {
+				m.filteredGroups = append(m.filteredGroups, i)
+				break
+			}
 		}
 	}
 }
 
-func (m *Model) moveCursorDown() {
-	if m.cursor >= len(m.groups) {
-		return
+func (m *Model) visibleGroups() []scan.DuplicateGroup {
+	if !m.searchActive && !(m.searchMode && m.searchQuery != "") {
+		return m.groups
 	}
 
-	if m.expanded[m.cursor] && m.fileCursor < len(m.groups[m.cursor].Files)-1 {
-		m.fileCursor++
-		return
+	if len(m.filteredGroups) == 0 {
+		return nil
 	}
 
-	if m.cursor < len(m.groups)-1 {
-		m.cursor++
-		m.fileCursor = 0
+	result := make([]scan.DuplicateGroup, len(m.filteredGroups))
+	for i, idx := range m.filteredGroups {
+		result[i] = m.groups[idx]
 	}
+	return result
 }
 
 func (m *Model) pageUp() {
 	pageSize := m.calculatePageSize()
 	for i := 0; i < pageSize; i++ {
-		m.moveCursorUp()
+		m.handlePanelUp()
 	}
 }
 
 func (m *Model) pageDown() {
 	pageSize := m.calculatePageSize()
 	for i := 0; i < pageSize; i++ {
-		m.moveCursorDown()
+		m.handlePanelDown()
 	}
 }
 
@@ -471,81 +592,25 @@ func (m *Model) calculatePageSize() int {
 	return pageSize
 }
 
-func (m *Model) nextFile() {
-	if m.cursor >= len(m.groups) {
-		return
-	}
-
-	if !m.expanded[m.cursor] {
-		m.expanded[m.cursor] = true
-		m.fileCursor = 0
-		return
-	}
-
-	if m.fileCursor < len(m.groups[m.cursor].Files)-1 {
-		m.fileCursor++
-	}
-}
-
-func (m *Model) prevFile() {
-	if m.cursor >= len(m.groups) {
-		return
-	}
-
-	if !m.expanded[m.cursor] {
-		return
-	}
-
-	if m.fileCursor > 0 {
-		m.fileCursor--
-	}
-}
-
 func (m *Model) currentFile() *scan.FileInfo {
-	if m.cursor >= len(m.groups) || !m.expanded[m.cursor] {
+	visible := m.visibleGroups()
+	if m.cursor >= len(visible) {
 		return nil
 	}
-	g := m.groups[m.cursor]
+	g := visible[m.cursor]
 	if m.fileCursor >= len(g.Files) {
 		return nil
 	}
 	return &g.Files[m.fileCursor]
 }
 
-func (m *Model) setCurrentFileAction(action scan.FileAction) tea.Cmd {
-	f := m.currentFile()
-	if f == nil {
-		m.statusMsg = "Expand group to modify files"
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-	m.fileActions[f.Path] = action
-	return nil
-}
-
-func (m *Model) toggleCurrentFileAction(action scan.FileAction) tea.Cmd {
-	f := m.currentFile()
-	if f == nil {
-		m.statusMsg = "Expand group to modify files"
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-	if m.fileActions[f.Path] == action {
-		m.fileActions[f.Path] = scan.ActionKeep
-	} else {
-		m.fileActions[f.Path] = action
-	}
-	return nil
-}
-
 func (m *Model) trashAllInGroup() {
-	if m.cursor >= len(m.groups) {
+	visible := m.visibleGroups()
+	if m.cursor >= len(visible) {
 		return
 	}
 
-	g := m.groups[m.cursor]
+	g := visible[m.cursor]
 	for i, f := range g.Files {
 		if i == 0 {
 			m.fileActions[f.Path] = scan.ActionKeep
@@ -556,118 +621,15 @@ func (m *Model) trashAllInGroup() {
 }
 
 func (m *Model) resetGroupActions() {
-	if m.cursor >= len(m.groups) {
+	visible := m.visibleGroups()
+	if m.cursor >= len(visible) {
 		return
 	}
 
-	g := m.groups[m.cursor]
+	g := visible[m.cursor]
 	for _, f := range g.Files {
 		m.fileActions[f.Path] = scan.ActionKeep
 	}
-}
-
-func (m *Model) cycleCurrentFileAction() tea.Cmd {
-	f := m.currentFile()
-	if f == nil {
-		m.statusMsg = "Expand group to modify files"
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-	current := m.fileActions[f.Path]
-	switch current {
-	case scan.ActionKeep:
-		m.fileActions[f.Path] = scan.ActionTrash
-	case scan.ActionTrash:
-		m.fileActions[f.Path] = scan.ActionDelete
-	case scan.ActionDelete:
-		m.fileActions[f.Path] = scan.ActionKeep
-	}
-	return nil
-}
-
-func (m *Model) getCurrentFilePath() string {
-	f := m.currentFile()
-	if f == nil {
-		return ""
-	}
-	return f.Path
-}
-
-func (m *Model) copyCurrentFilePath() tea.Cmd {
-	path := m.getCurrentFilePath()
-	if path == "" {
-		m.statusMsg = "Expand group to modify files"
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-
-	if !m.clipboard.Available() {
-		m.statusMsg = "Clipboard not available"
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-
-	m.clipboard.Write(path)
-	m.statusMsg = "Path copied to clipboard"
-	return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-		return clearStatusMsg{}
-	})
-}
-
-func (m *Model) openCurrentFile() tea.Cmd {
-	path := m.getCurrentFilePath()
-	if path == "" {
-		m.statusMsg = "Expand group to modify files"
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		m.statusMsg = "File no longer exists"
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-
-	err := browser.OpenFile(path)
-	if err != nil {
-		m.statusMsg = "Failed to open file: " + err.Error()
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-	return nil
-}
-
-func (m *Model) openCurrentFileDir() tea.Cmd {
-	path := m.getCurrentFilePath()
-	if path == "" {
-		m.statusMsg = "Expand group to modify files"
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-
-	dir := filepath.Dir(path)
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		m.statusMsg = "Directory no longer exists"
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-
-	err := browser.OpenFile(dir)
-	if err != nil {
-		m.statusMsg = "Failed to open directory: " + err.Error()
-		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
-			return clearStatusMsg{}
-		})
-	}
-	return nil
 }
 
 func (m *Model) validateActions() bool {
@@ -810,10 +772,6 @@ func (m Model) GetFileAction(path string) scan.FileAction {
 	return m.fileActions[path]
 }
 
-func (m Model) IsExpanded(groupIdx int) bool {
-	return m.expanded[groupIdx]
-}
-
 func (m Model) Cursor() int {
 	return m.cursor
 }
@@ -836,6 +794,352 @@ func (m *Model) SetScreen(s Screen) {
 
 func (m Model) ValidateActions() bool {
 	return m.validateActions()
+}
+
+func (m Model) FocusedPanel() Panel {
+	return m.focusedPanel
+}
+
+func (m Model) SearchMode() bool {
+	return m.searchMode
+}
+
+func (m Model) SearchQuery() string {
+	return m.searchQuery
+}
+
+func (m Model) SearchActive() bool {
+	return m.searchActive
+}
+
+func (m Model) FilteredGroupCount() int {
+	isFiltering := m.searchActive || (m.searchMode && m.searchQuery != "")
+	if isFiltering && len(m.filteredGroups) > 0 {
+		return len(m.filteredGroups)
+	}
+	if isFiltering && m.searchQuery != "" {
+		return 0
+	}
+	return len(m.groups)
+}
+
+func (m Model) VisibleGroups() []scan.DuplicateGroup {
+	return m.visibleGroups()
+}
+
+func (p Panel) String() string {
+	switch p {
+	case PanelGroups:
+		return "Groups"
+	case PanelFiles:
+		return "Files"
+	case PanelPreview:
+		return "Preview"
+	default:
+		return "Unknown"
+	}
+}
+
+func (m *Model) calculatePanelWidths() {
+	available := m.width
+	minTwoPanel := minGroupPanelWidth + minFilePanelWidth
+	minThreePanel := minTwoPanel + minPreviewPanelWidth
+
+	if available < minTwoPanel {
+		m.groupPanelWidth = available / 2
+		m.filePanelWidth = available - m.groupPanelWidth
+		m.previewPanelWidth = 0
+		return
+	}
+
+	if available < minThreePanel {
+		m.groupPanelWidth = minGroupPanelWidth
+		m.filePanelWidth = available - m.groupPanelWidth
+		m.previewPanelWidth = 0
+		return
+	}
+
+	m.groupPanelWidth = minGroupPanelWidth
+	m.filePanelWidth = minFilePanelWidth
+	m.previewPanelWidth = minPreviewPanelWidth
+
+	remaining := available - m.groupPanelWidth - m.filePanelWidth - m.previewPanelWidth
+	if remaining > 0 {
+		m.groupPanelWidth += remaining * 2 / 9
+		m.filePanelWidth += remaining * 4 / 9
+		m.previewPanelWidth = available - m.groupPanelWidth - m.filePanelWidth
+	}
+}
+
+func (m *Model) cycleFocusedPanel() {
+	if m.previewPanelWidth > 0 {
+		m.focusedPanel = (m.focusedPanel + 1) % 3
+	} else {
+		m.focusedPanel = (m.focusedPanel + 1) % 2
+	}
+}
+
+func (m *Model) focusPreviousPanel() {
+	if m.previewPanelWidth > 0 {
+		m.focusedPanel = (m.focusedPanel + 2) % 3
+	} else {
+		m.focusedPanel = (m.focusedPanel + 1) % 2
+	}
+}
+
+func (m *Model) focusNextPanel() {
+	m.cycleFocusedPanel()
+}
+
+func (m *Model) handlePanelUp() {
+	visible := m.visibleGroups()
+	switch m.focusedPanel {
+	case PanelGroups:
+		if m.cursor > 0 {
+			m.cursor--
+			m.fileCursor = 0
+			m.fileScrollOffset = 0
+			m.ensureGroupCursorVisible()
+		}
+	case PanelFiles:
+		if m.fileCursor > 0 {
+			m.fileCursor--
+			m.ensureFileCursorVisible()
+		} else if m.cursor > 0 {
+			m.cursor--
+			m.ensureGroupCursorVisible()
+			if m.cursor < len(visible) {
+				m.fileCursor = len(visible[m.cursor].Files) - 1
+				m.ensureFileCursorVisible()
+			}
+		}
+	case PanelPreview:
+		m.previewViewport.LineUp(1)
+	}
+}
+
+func (m *Model) handlePanelDown() {
+	visible := m.visibleGroups()
+	switch m.focusedPanel {
+	case PanelGroups:
+		if m.cursor < len(visible)-1 {
+			m.cursor++
+			m.fileCursor = 0
+			m.fileScrollOffset = 0
+			m.ensureGroupCursorVisible()
+		}
+	case PanelFiles:
+		if m.cursor < len(visible) {
+			g := visible[m.cursor]
+			if m.fileCursor < len(g.Files)-1 {
+				m.fileCursor++
+				m.ensureFileCursorVisible()
+			} else if m.cursor < len(visible)-1 {
+				m.cursor++
+				m.fileCursor = 0
+				m.fileScrollOffset = 0
+				m.ensureGroupCursorVisible()
+			}
+		}
+	case PanelPreview:
+		m.previewViewport.LineDown(1)
+	}
+}
+
+func (m *Model) ensureGroupCursorVisible() {
+	contentHeight := m.groupViewport.Height
+	if contentHeight < 1 {
+		contentHeight = 10
+	}
+
+	if m.cursor < m.groupScrollOffset {
+		m.groupScrollOffset = m.cursor
+	} else if m.cursor >= m.groupScrollOffset+contentHeight {
+		m.groupScrollOffset = m.cursor - contentHeight + 1
+	}
+}
+
+func (m *Model) ensureFileCursorVisible() {
+	contentHeight := m.fileViewport.Height
+	if contentHeight < 1 {
+		contentHeight = 10
+	}
+
+	if m.fileCursor < m.fileScrollOffset {
+		m.fileScrollOffset = m.fileCursor
+	} else if m.fileCursor >= m.fileScrollOffset+contentHeight {
+		m.fileScrollOffset = m.fileCursor - contentHeight + 1
+	}
+}
+
+func (m *Model) setCurrentFileActionForPanel(action scan.FileAction) tea.Cmd {
+	f := m.currentFile()
+	if f == nil {
+		return nil
+	}
+	m.fileActions[f.Path] = action
+	return nil
+}
+
+func (m *Model) toggleCurrentFileActionForPanel(action scan.FileAction) tea.Cmd {
+	f := m.currentFile()
+	if f == nil {
+		return nil
+	}
+	if m.fileActions[f.Path] == action {
+		m.fileActions[f.Path] = scan.ActionKeep
+	} else {
+		m.fileActions[f.Path] = action
+	}
+	return nil
+}
+
+func (m *Model) cycleCurrentFileActionForPanel() tea.Cmd {
+	f := m.currentFile()
+	if f == nil {
+		return nil
+	}
+	current := m.fileActions[f.Path]
+	switch current {
+	case scan.ActionKeep:
+		m.fileActions[f.Path] = scan.ActionTrash
+	case scan.ActionTrash:
+		m.fileActions[f.Path] = scan.ActionDelete
+	case scan.ActionDelete:
+		m.fileActions[f.Path] = scan.ActionKeep
+	}
+	return nil
+}
+
+func (m *Model) getCurrentFilePathForPanel() string {
+	f := m.currentFile()
+	if f == nil {
+		return ""
+	}
+	return f.Path
+}
+
+func (m *Model) copyCurrentFilePathForPanel() tea.Cmd {
+	path := m.getCurrentFilePathForPanel()
+	if path == "" {
+		return nil
+	}
+
+	if !m.clipboard.Available() {
+		m.statusMsg = "Clipboard not available"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+
+	m.clipboard.Write(path)
+	m.statusMsg = "Path copied to clipboard"
+	return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+		return clearStatusMsg{}
+	})
+}
+
+func (m *Model) openCurrentFileForPanel() tea.Cmd {
+	path := m.getCurrentFilePathForPanel()
+	if path == "" {
+		return nil
+	}
+
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		m.statusMsg = "File no longer exists"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+
+	err := browser.OpenFile(path)
+	if err != nil {
+		m.statusMsg = "Failed to open file: " + err.Error()
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+	return nil
+}
+
+func (m *Model) openCurrentFileDirForPanel() tea.Cmd {
+	path := m.getCurrentFilePathForPanel()
+	if path == "" {
+		return nil
+	}
+
+	dir := filepath.Dir(path)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		m.statusMsg = "Directory no longer exists"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+
+	err := browser.OpenFile(dir)
+	if err != nil {
+		m.statusMsg = "Failed to open directory: " + err.Error()
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+	return nil
+}
+
+func (m *Model) updatePreviewIfNeeded() tea.Cmd {
+	f := m.currentFile()
+	if f == nil {
+		m.previewPath = ""
+		m.previewContent = "No file selected"
+		return nil
+	}
+
+	if f.Path == m.previewPath {
+		return nil
+	}
+
+	m.previewRequestID++
+	requestID := m.previewRequestID
+	m.previewPath = f.Path
+	m.previewContent = "Loading..."
+
+	path := f.Path
+	return func() tea.Msg {
+		info, err := GeneratePreview(path, 20, 256)
+		return previewLoadedMsg{
+			path:      path,
+			info:      info,
+			err:       err,
+			requestID: requestID,
+		}
+	}
+}
+
+func (m Model) formatPreview(info *PreviewInfo) string {
+	var b strings.Builder
+
+	b.WriteString(m.styles.PreviewLabel.Render("Type: "))
+	b.WriteString(m.styles.PreviewValue.Render(info.MimeType))
+	b.WriteString("\n")
+
+	b.WriteString(m.styles.PreviewLabel.Render("Size: "))
+	b.WriteString(m.styles.PreviewValue.Render(formatBytes(info.Size)))
+	b.WriteString("\n")
+
+	b.WriteString(m.styles.PreviewLabel.Render("Modified: "))
+	b.WriteString(m.styles.PreviewValue.Render(info.ModTime.Format("2006-01-02 15:04:05")))
+	b.WriteString("\n")
+
+	b.WriteString(m.styles.PreviewDivider.Render(strings.Repeat("-", 20)))
+	b.WriteString("\n")
+
+	if info.FileType == FileTypeBinary {
+		b.WriteString(m.styles.PreviewHex.Render(info.Content))
+	} else {
+		b.WriteString(info.Content)
+	}
+
+	return b.String()
 }
 
 func (m Model) shortenPathWithCache(path string) string {

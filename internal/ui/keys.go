@@ -27,12 +27,13 @@ type KeyMap struct {
 	Cancel        key.Binding
 	Help          key.Binding
 	Quit          key.Binding
-	NextFile      key.Binding
-	PrevFile      key.Binding
+	NextPanel     key.Binding
+	PrevPanel     key.Binding
 	PageUp        key.Binding
 	PageDown      key.Binding
 	Home          key.Binding
 	End           key.Binding
+	Search        key.Binding
 }
 
 func DefaultKeyMap() KeyMap {
@@ -55,7 +56,7 @@ func DefaultKeyMap() KeyMap {
 		),
 		Expand: key.NewBinding(
 			key.WithKeys("enter", " "),
-			key.WithHelp("enter/space", "expand/collapse group"),
+			key.WithHelp("enter/space", "focus files panel"),
 		),
 		Keep: key.NewBinding(
 			key.WithKeys("K"),
@@ -113,13 +114,13 @@ func DefaultKeyMap() KeyMap {
 			key.WithKeys("q", "ctrl+c"),
 			key.WithHelp("q", "quit"),
 		),
-		NextFile: key.NewBinding(
+		NextPanel: key.NewBinding(
 			key.WithKeys("tab"),
-			key.WithHelp("tab", "next file"),
+			key.WithHelp("tab", "next panel"),
 		),
-		PrevFile: key.NewBinding(
+		PrevPanel: key.NewBinding(
 			key.WithKeys("shift+tab"),
-			key.WithHelp("shift+tab", "previous file"),
+			key.WithHelp("shift+tab", "prev panel"),
 		),
 		PageUp: key.NewBinding(
 			key.WithKeys("pgup", "ctrl+u"),
@@ -137,17 +138,21 @@ func DefaultKeyMap() KeyMap {
 			key.WithKeys("end", "G"),
 			key.WithHelp("end/G", "go to bottom"),
 		),
+		Search: key.NewBinding(
+			key.WithKeys("/"),
+			key.WithHelp("/", "search groups"),
+		),
 	}
 }
 
 func (k KeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Expand, k.Trash, k.CycleAction, k.Apply, k.Help, k.Quit}
+	return []key.Binding{k.Up, k.Down, k.NextPanel, k.Trash, k.CycleAction, k.Apply, k.Help, k.Quit}
 }
 
 func (k KeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.Up, k.Down, k.PageUp, k.PageDown, k.Home, k.End},
-		{k.Expand, k.NextFile, k.PrevFile},
+		{k.Up, k.Down, k.Left, k.Right, k.PageUp, k.PageDown, k.Home, k.End},
+		{k.NextPanel, k.PrevPanel, k.Expand, k.Search},
 		{k.Keep, k.Trash, k.Delete, k.CycleAction, k.TrashAllGroup, k.ResetGroup},
 		{k.CopyPath, k.OpenFile, k.OpenDir},
 		{k.Apply, k.Help, k.Quit},

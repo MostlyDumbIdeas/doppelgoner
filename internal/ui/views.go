@@ -19,8 +19,8 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/scan"
 	"github.com/charmbracelet/lipgloss"
@@ -45,7 +45,7 @@ func (m Model) viewGroups() string {
 		b.WriteString(m.styles.Muted.Render("No duplicates found."))
 		b.WriteString("\n")
 	} else {
-		b.WriteString(m.viewport.View())
+		b.WriteString(m.renderThreePanelLayout())
 	}
 
 	b.WriteString("\n")
@@ -54,86 +54,255 @@ func (m Model) viewGroups() string {
 	return b.String()
 }
 
-func (m Model) renderGroupList() string {
-	var b strings.Builder
+func (m Model) renderThreePanelLayout() string {
+	groupsPanel := m.renderGroupsPanel()
+	filesPanel := m.renderFilesPanel()
 
-	for i, g := range m.groups {
-		isSelected := i == m.cursor && !m.expanded[i]
+	if m.previewPanelWidth > 0 {
+		previewPanel := m.renderPreviewPanel()
+		return lipgloss.JoinHorizontal(lipgloss.Top, groupsPanel, filesPanel, previewPanel)
+	}
 
-		headerText := m.formatGroupHeader(i, g)
-		if isSelected {
-			b.WriteString(m.styles.GroupSelected.Render(headerText))
-		} else {
-			b.WriteString(m.styles.GroupHeader.Render(headerText))
+	return lipgloss.JoinHorizontal(lipgloss.Top, groupsPanel, filesPanel)
+}
+
+func (m Model) renderGroupsPanel() string {
+	isFocused := m.focusedPanel == PanelGroups
+	contentHeight := m.groupViewport.Height
+	if contentHeight < 1 {
+		contentHeight = 10
+	}
+
+	visible := m.visibleGroups()
+
+	searchLineHeight := 0
+	if m.searchMode || m.searchActive {
+		searchLineHeight = 1
+		contentHeight--
+	}
+
+	scrollOffset := m.groupScrollOffset
+	if scrollOffset < 0 {
+		scrollOffset = 0
+	}
+	if scrollOffset > len(visible)-contentHeight && len(visible) > contentHeight {
+		scrollOffset = len(visible) - contentHeight
+	}
+
+	var lines []string
+
+	if m.searchMode {
+		searchLine := m.styles.SearchPrompt.Render("/") + m.styles.SearchInput.Render(m.searchQuery+"_")
+		lines = append(lines, searchLine)
+	} else if m.searchActive {
+		searchLine := m.styles.SearchPrompt.Render("/") + m.styles.Muted.Render(m.searchQuery) + " " + m.styles.Muted.Render("[esc to clear]")
+		lines = append(lines, searchLine)
+	}
+
+	if len(visible) == 0 && (m.searchMode || m.searchActive) {
+		lines = append(lines, m.styles.SearchNoMatch.Render("No matches"))
+	} else {
+		endIdx := scrollOffset + contentHeight
+		if endIdx > len(visible) {
+			endIdx = len(visible)
 		}
-		b.WriteString("\n")
-
-		if m.expanded[i] {
-			for j, f := range g.Files {
-				fileSelected := i == m.cursor && j == m.fileCursor
-				b.WriteString(m.renderFileRow(f, fileSelected))
-				b.WriteString("\n")
-			}
+		for i := scrollOffset; i < endIdx; i++ {
+			isSelected := i == m.cursor
+			line := m.formatCompactGroupRow(i, visible[i], isSelected)
+			lines = append(lines, line)
 		}
 	}
 
-	return b.String()
-}
+	_ = searchLineHeight
+	content := strings.Join(lines, "\n")
 
-func (m Model) formatGroupHeader(idx int, g scan.DuplicateGroup) string {
-	expandIcon := "+"
-	if m.expanded[idx] {
-		expandIcon = "-"
+	width := m.groupPanelWidth
+	if width < minGroupPanelWidth {
+		width = minGroupPanelWidth
 	}
 
-	return fmt.Sprintf("[%s] Group %d: %d files x %s (%s reclaimable)",
-		expandIcon,
-		idx+1,
-		len(g.Files),
-		formatBytes(g.Size),
-		formatBytes(g.ReclaimableBytes()))
+	panelTitle := "Groups"
+	isFiltering := m.searchActive || (m.searchMode && m.searchQuery != "")
+	if isFiltering && len(m.filteredGroups) > 0 {
+		panelTitle = fmt.Sprintf("Groups (%d/%d)", len(m.filteredGroups), len(m.groups))
+	} else if isFiltering && m.searchQuery != "" && len(m.filteredGroups) == 0 {
+		panelTitle = fmt.Sprintf("Groups (0/%d)", len(m.groups))
+	}
+
+	return m.renderPanel(panelTitle, content, width, m.groupViewport.Height, isFocused)
 }
 
-func (m Model) renderFileRow(f scan.FileInfo, selected bool) string {
+func (m Model) formatCompactGroupRow(idx int, g scan.DuplicateGroup, selected bool) string {
+	indicator := "  "
+	if selected {
+		indicator = "> "
+	}
+
+	text := fmt.Sprintf("%d files  %s", len(g.Files), formatBytes(g.Size))
+
+	if selected {
+		return m.styles.FileSelected.Render(indicator + text)
+	}
+	return indicator + text
+}
+
+func (m Model) renderFilesPanel() string {
+	isFocused := m.focusedPanel == PanelFiles
+	contentHeight := m.fileViewport.Height
+	if contentHeight < 1 {
+		contentHeight = 10
+	}
+
+	var lines []string
+
+	visible := m.visibleGroups()
+	if m.cursor < len(visible) {
+		g := visible[m.cursor]
+		numFiles := len(g.Files)
+
+		scrollOffset := m.fileScrollOffset
+		if scrollOffset < 0 {
+			scrollOffset = 0
+		}
+		if scrollOffset > numFiles-contentHeight && numFiles > contentHeight {
+			scrollOffset = numFiles - contentHeight
+		}
+
+		endIdx := scrollOffset + contentHeight
+		if endIdx > numFiles {
+			endIdx = numFiles
+		}
+		for j := scrollOffset; j < endIdx; j++ {
+			isSelected := j == m.fileCursor
+			line := m.formatCompactFileRow(g.Files[j], isSelected)
+			lines = append(lines, line)
+		}
+	}
+
+	content := strings.Join(lines, "\n")
+
+	width := m.filePanelWidth
+	if width < minFilePanelWidth {
+		width = minFilePanelWidth
+	}
+
+	return m.renderPanel("Files", content, width, contentHeight, isFocused)
+}
+
+func (m Model) formatCompactFileRow(f scan.FileInfo, selected bool) string {
 	action := m.fileActions[f.Path]
 	prefix := m.styles.ActionPrefix(action)
-
 	actionStyle := m.styles.ActionStyle(action)
-	pathStyle := m.styles.FilePath
 
-	suggestMarker := ""
-	if f.IsSuggestedKeep {
-		if m.highContrast {
-			suggestMarker = " (suggested)"
-		} else {
-			suggestMarker = " *"
-		}
+	name := filepath.Base(f.Path)
+
+	prefixLen := len(prefix)
+	indicatorLen := 2
+
+	availableWidth := m.filePanelWidth - 4
+	maxNameLen := availableWidth - prefixLen - indicatorLen
+	if maxNameLen < 10 {
+		maxNameLen = 10
 	}
 
-	path := m.shortenPathWithCache(f.Path)
-	date := f.ModTime.Format(time.DateOnly)
-	size := formatBytes(f.Size)
+	if len(name) > maxNameLen && maxNameLen > 3 {
+		name = name[:maxNameLen-3] + "..."
+	}
 
-	var row string
+	row := actionStyle.Render(prefix) + name
+
 	if selected {
-		cursor := m.styles.Cursor.Render(">")
-		row = fmt.Sprintf("%s %s%s%s  %s  %s",
-			cursor,
-			actionStyle.Render(prefix),
-			pathStyle.Render(path),
-			m.styles.FileSuggested.Render(suggestMarker),
-			m.styles.FileSize.Render(size),
-			m.styles.FileDate.Render(date))
-	} else {
-		row = fmt.Sprintf("  %s%s%s  %s  %s",
-			actionStyle.Render(prefix),
-			pathStyle.Render(path),
-			m.styles.FileSuggested.Render(suggestMarker),
-			m.styles.FileSize.Render(size),
-			m.styles.FileDate.Render(date))
+		return "> " + row
+	}
+	return "  " + row
+}
+
+func (m Model) renderPreviewPanel() string {
+	isFocused := m.focusedPanel == PanelPreview
+	contentHeight := m.previewViewport.Height
+	if contentHeight < 1 {
+		contentHeight = 10
 	}
 
-	return row
+	content := m.previewContent
+
+	width := m.previewPanelWidth
+	if width < minPreviewPanelWidth {
+		width = minPreviewPanelWidth
+	}
+
+	return m.renderPanel("Preview", content, width, contentHeight, isFocused)
+}
+
+func (m Model) renderPanel(title, content string, width, height int, focused bool) string {
+	var borderStyle, titleStyle lipgloss.Style
+
+	if focused {
+		borderStyle = m.styles.PanelBorderFocused
+		titleStyle = m.styles.PanelTitleFocused
+	} else {
+		borderStyle = m.styles.PanelBorder
+		titleStyle = m.styles.PanelTitle
+	}
+
+	innerWidth := width - 2
+	innerHeight := height
+
+	if innerWidth < 1 {
+		innerWidth = 1
+	}
+	if innerHeight < 1 {
+		innerHeight = 1
+	}
+
+	content = strings.TrimSuffix(content, "\n")
+	contentLines := strings.Split(content, "\n")
+	var truncatedLines []string
+	for i, line := range contentLines {
+		if i >= innerHeight {
+			break
+		}
+		truncatedLines = append(truncatedLines, line)
+	}
+
+	for len(truncatedLines) < innerHeight {
+		truncatedLines = append(truncatedLines, "")
+	}
+
+	paddedContent := strings.Join(truncatedLines, "\n")
+
+	styledTitle := titleStyle.Render(title)
+
+	panel := borderStyle.
+		Width(width).
+		Height(height).
+		Render(paddedContent)
+
+	panel = strings.TrimSuffix(panel, "\n")
+	lines := strings.Split(panel, "\n")
+
+	expectedHeight := height + 2
+	for len(lines) < expectedHeight {
+		lines = append(lines, strings.Repeat(" ", width))
+	}
+	if len(lines) > expectedHeight {
+		lines = lines[:expectedHeight]
+	}
+
+	if len(lines) > 0 {
+		firstLine := lines[0]
+		if len(firstLine) > 4 && len(styledTitle) > 0 {
+			titleInsert := " " + styledTitle + " "
+			insertPos := 2
+			if insertPos+len(titleInsert) < len(firstLine) {
+				newFirst := firstLine[:insertPos] + titleInsert + firstLine[insertPos+len(titleInsert):]
+				lines[0] = newFirst
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+
+	return panel
 }
 
 func (m Model) renderStatusBar() string {
@@ -357,15 +526,17 @@ func (m Model) viewHelp() string {
 			name: "Navigation",
 			bindings: []struct{ keys, help string }{
 				{k.Up.Help().Key + "/" + k.Down.Help().Key, "Move cursor up/down"},
+				{k.Left.Help().Key + "/" + k.Right.Help().Key, "Switch panels"},
 				{k.PageUp.Help().Key + "/" + k.PageDown.Help().Key, "Page up/down"},
 				{k.Home.Help().Key + "/" + k.End.Help().Key, "Go to top/bottom"},
-				{k.NextFile.Help().Key + "/" + k.PrevFile.Help().Key, "Next/previous file"},
 			},
 		},
 		{
-			name: "Groups",
+			name: "Panels",
 			bindings: []struct{ keys, help string }{
-				{k.Expand.Help().Key, k.Expand.Help().Desc},
+				{k.NextPanel.Help().Key + "/" + k.PrevPanel.Help().Key, "Next/prev panel"},
+				{k.Expand.Help().Key, "Focus files panel"},
+				{k.Search.Help().Key, k.Search.Help().Desc},
 			},
 		},
 		{
