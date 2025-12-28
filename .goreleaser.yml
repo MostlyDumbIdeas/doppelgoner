@@ -55,25 +55,6 @@ changelog:
       - Merge pull request
       - Merge branch
 
-brews:
-  - repository:
-      owner: MostlyDumbIdeas
-      name: homebrew-tap
-    directory: Formula
-    homepage: "https://github.com/MostlyDumbIdeas/doppelgoner"
-    description: "High-performance interactive duplicate file finder with TUI"
-    license: "MIT"
-    test: |
-      system "#{bin}/doppelgoner", "--version"
-
-scoops:
-  - repository:
-      owner: MostlyDumbIdeas
-      name: scoop-bucket
-    homepage: "https://github.com/MostlyDumbIdeas/doppelgoner"
-    description: "High-performance interactive duplicate file finder with TUI"
-    license: "MIT"
-
 release:
   github:
     owner: MostlyDumbIdeas
