@@ -2,16 +2,19 @@ package hash
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 
 	"github.com/cespare/xxhash/v2"
 )
 
+// PartialHash computes the xxHash64 of the first 8KB of a file.
 func PartialHash(path string) (uint64, error) {
 	return PartialHashContext(context.Background(), path)
 }
 
+// PartialHashContext computes the xxHash64 of the first 8KB with context support.
 func PartialHashContext(ctx context.Context, path string) (uint64, error) {
 	var result uint64
 
@@ -20,14 +23,14 @@ func PartialHashContext(ctx context.Context, path string) (uint64, error) {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		bufPtr := partialBufPool.Get().(*[]byte)
 		defer partialBufPool.Put(bufPtr)
 		buf := *bufPtr
 
 		n, err := io.ReadFull(f, buf)
-		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 			return err
 		}
 

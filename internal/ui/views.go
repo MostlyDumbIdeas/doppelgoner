@@ -245,19 +245,19 @@ func (m Model) renderPanel(title, content string, width, height int, focused boo
 		titleStyle = m.styles.PanelTitle
 	}
 
-	innerWidth := width - 2
 	innerHeight := height
 
-	if innerWidth < 1 {
-		innerWidth = 1
-	}
 	if innerHeight < 1 {
 		innerHeight = 1
 	}
 
 	content = strings.TrimSuffix(content, "\n")
 	contentLines := strings.Split(content, "\n")
-	var truncatedLines []string
+	maxLines := innerHeight
+	if maxLines > len(contentLines) {
+		maxLines = len(contentLines)
+	}
+	truncatedLines := make([]string, 0, maxLines)
 	for i, line := range contentLines {
 		if i >= innerHeight {
 			break

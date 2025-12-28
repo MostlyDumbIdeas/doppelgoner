@@ -8,10 +8,12 @@ import (
 	"github.com/zeebo/blake3"
 )
 
+// FullHash computes the BLAKE3 hash of the entire file.
 func FullHash(path string) ([32]byte, error) {
 	return FullHashContext(context.Background(), path)
 }
 
+// FullHashContext computes the BLAKE3 hash of the entire file with context support.
 func FullHashContext(ctx context.Context, path string) ([32]byte, error) {
 	var result [32]byte
 
@@ -20,7 +22,7 @@ func FullHashContext(ctx context.Context, path string) ([32]byte, error) {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		h := blake3.New()
 		bufPtr := fullBufPool.Get().(*[]byte)
@@ -36,7 +38,7 @@ func FullHashContext(ctx context.Context, path string) ([32]byte, error) {
 
 			n, err := f.Read(buf)
 			if n > 0 {
-				h.Write(buf[:n])
+				_, _ = h.Write(buf[:n])
 			}
 			if err == io.EOF {
 				break

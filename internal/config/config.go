@@ -1,3 +1,4 @@
+// Package config provides configuration loading and parsing for doppelgoner.
 package config
 
 import (
@@ -159,17 +160,18 @@ func applyEnvOverrides(cfg *Config) []LoadWarning {
 
 	if parallelStr := os.Getenv("DOPPELGONER_PARALLEL"); parallelStr != "" {
 		p, err := strconv.Atoi(parallelStr)
-		if err != nil {
+		switch {
+		case err != nil:
 			warnings = append(warnings, LoadWarning{
 				Source:  "DOPPELGONER_PARALLEL",
 				Message: fmt.Sprintf("invalid integer value %q, using config file or default", parallelStr),
 			})
-		} else if p < 0 {
+		case p < 0:
 			warnings = append(warnings, LoadWarning{
 				Source:  "DOPPELGONER_PARALLEL",
 				Message: fmt.Sprintf("negative value %d not allowed, using config file or default", p),
 			})
-		} else {
+		default:
 			cfg.Parallel = p
 		}
 	}
@@ -200,6 +202,7 @@ func expandDefaultPaths(paths []string) []string {
 
 var sizePattern = regexp.MustCompile(`(?i)^\s*(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)?\s*$`)
 
+// Size constants for parsing human-readable size strings.
 const (
 	KB int64 = 1024
 	MB int64 = 1024 * KB
@@ -256,7 +259,7 @@ func ParseSize(s string) (int64, error) {
 		return 0, fmt.Errorf("size cannot be negative: %q", s)
 	}
 
-	var multiplier int64 = 1
+	var multiplier int64
 	switch suffix {
 	case "", "B":
 		multiplier = 1
@@ -344,6 +347,7 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// MinSizeBytes returns the minimum file size in bytes.
 func (c *Config) MinSizeBytes() int64 {
 	bytes, err := ParseSize(c.MinSize)
 	if err != nil || bytes < 0 {
@@ -352,6 +356,7 @@ func (c *Config) MinSizeBytes() int64 {
 	return bytes
 }
 
+// MaxSizeBytes returns the maximum file size in bytes, or -1 for unlimited.
 func (c *Config) MaxSizeBytes() int64 {
 	bytes, err := ParseSize(c.MaxSize)
 	if err != nil {
@@ -360,6 +365,7 @@ func (c *Config) MaxSizeBytes() int64 {
 	return bytes
 }
 
+// EffectiveParallel returns the configured parallelism or a sensible default.
 func (c *Config) EffectiveParallel() int {
 	if c.Parallel == 0 {
 		numCPU := runtime.NumCPU()

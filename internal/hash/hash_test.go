@@ -115,9 +115,6 @@ func TestPartialHash_FileNotFound(t *testing.T) {
 }
 
 func TestPartialHash_PermissionDenied(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("permission test not reliable on Windows")
-	}
 	if os.Getuid() == 0 {
 		t.Skip("test not reliable when running as root")
 	}
@@ -206,7 +203,7 @@ func TestFullHash_SmallFile(t *testing.T) {
 	}
 
 	h := blake3.New()
-	h.Write(content)
+	_, _ = h.Write(content)
 	expected := h.Sum(nil)
 	var expectedArr [32]byte
 	copy(expectedArr[:], expected)
@@ -233,7 +230,7 @@ func TestFullHash_LargeFile(t *testing.T) {
 	}
 
 	h := blake3.New()
-	h.Write(content)
+	_, _ = h.Write(content)
 	expected := h.Sum(nil)
 	var expectedArr [32]byte
 	copy(expectedArr[:], expected)
@@ -260,9 +257,6 @@ func TestFullHash_FileNotFound(t *testing.T) {
 }
 
 func TestFullHash_PermissionDenied(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("permission test not reliable on Windows")
-	}
 	if os.Getuid() == 0 {
 		t.Skip("test not reliable when running as root")
 	}
@@ -306,7 +300,7 @@ func TestFullHash_KnownTestVector(t *testing.T) {
 	}
 
 	h := blake3.New()
-	h.Write(content)
+	_, _ = h.Write(content)
 	expected := h.Sum(nil)
 	var expectedArr [32]byte
 	copy(expectedArr[:], expected)
@@ -687,7 +681,7 @@ func BenchmarkFullHash_Streaming_NoMemoryBlowup(b *testing.B) {
 	if err := os.WriteFile(path, content, 0644); err != nil {
 		b.Fatal(err)
 	}
-	content = nil
+	_ = content
 	runtime.GC()
 
 	var m runtime.MemStats

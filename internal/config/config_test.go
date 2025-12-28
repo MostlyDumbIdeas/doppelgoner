@@ -281,10 +281,8 @@ func TestEnvOverrideParallelInvalid(t *testing.T) {
 
 	if len(warnings) != 1 {
 		t.Errorf("expected 1 warning for invalid parallel env, got %d", len(warnings))
-	} else {
-		if warnings[0].Source != "DOPPELGONER_PARALLEL" {
-			t.Errorf("expected warning source 'DOPPELGONER_PARALLEL', got %q", warnings[0].Source)
-		}
+	} else if warnings[0].Source != "DOPPELGONER_PARALLEL" {
+		t.Errorf("expected warning source 'DOPPELGONER_PARALLEL', got %q", warnings[0].Source)
 	}
 
 	if cfg.Parallel != 4 {

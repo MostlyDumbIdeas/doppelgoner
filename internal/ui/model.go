@@ -537,8 +537,9 @@ func (m *Model) handleGroupsKeys(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+//nolint:unparam
 func (m *Model) handleSearchKeys(msg tea.KeyMsg) (tea.Cmd, bool) {
-	switch msg.Type {
+	switch msg.Type { //nolint:exhaustive
 	case tea.KeyEsc:
 		m.searchMode = false
 		m.searchQuery = ""
@@ -610,7 +611,7 @@ func (m *Model) updateFilteredGroups() {
 }
 
 func (m *Model) visibleGroups() []scan.DuplicateGroup {
-	if !m.searchActive && !(m.searchMode && m.searchQuery != "") {
+	if !m.searchActive && (!m.searchMode || m.searchQuery == "") {
 		return m.groups
 	}
 
@@ -709,7 +710,7 @@ func (m *Model) validateActions() bool {
 func (m *Model) countActions() (trashCount, deleteCount int, trashBytes, deleteBytes int64) {
 	for _, g := range m.groups {
 		for _, f := range g.Files {
-			switch m.fileActions[f.Path] {
+			switch m.fileActions[f.Path] { //nolint:exhaustive
 			case scan.ActionTrash:
 				trashCount++
 				trashBytes += f.Size
@@ -972,7 +973,7 @@ func (m *Model) handlePanelUp() {
 			}
 		}
 	case PanelPreview:
-		m.previewViewport.LineUp(1)
+		m.previewViewport.ScrollUp(1)
 	}
 }
 
@@ -1000,7 +1001,7 @@ func (m *Model) handlePanelDown() {
 			}
 		}
 	case PanelPreview:
-		m.previewViewport.LineDown(1)
+		m.previewViewport.ScrollDown(1)
 	}
 }
 
@@ -1090,7 +1091,7 @@ func (m *Model) copyCurrentFilePathForPanel() tea.Cmd {
 		})
 	}
 
-	m.clipboard.Write(path)
+	_ = m.clipboard.Write(path)
 	m.statusMsg = "Path copied to clipboard"
 	return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
 		return clearStatusMsg{}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"testing"
 	"time"
@@ -186,10 +185,6 @@ func TestWalkerGlobPatternMatching(t *testing.T) {
 }
 
 func TestWalkerSymlinkCycleDetection(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlink test not reliable on Windows")
-	}
-
 	tmpDir := t.TempDir()
 
 	dir1 := filepath.Join(tmpDir, "dir1")
@@ -236,10 +231,6 @@ func TestWalkerSymlinkCycleDetection(t *testing.T) {
 }
 
 func TestWalkerSymlinkNoFollow(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlink test not reliable on Windows")
-	}
-
 	tmpDir := t.TempDir()
 
 	realFile := filepath.Join(tmpDir, "real.txt")
@@ -265,9 +256,6 @@ func TestWalkerSymlinkNoFollow(t *testing.T) {
 }
 
 func TestWalkerPermissionErrorHandling(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test uses Unix-specific permission model")
-	}
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user")
 	}
@@ -484,10 +472,6 @@ func TestWalkerRelativePath(t *testing.T) {
 }
 
 func TestWalkerSpecialFiles(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("special files test not applicable on Windows")
-	}
-
 	tmpDir := t.TempDir()
 
 	createTestFile(t, filepath.Join(tmpDir, "regular.txt"), 100)
@@ -664,10 +648,6 @@ func TestWalkerOverlappingRoots(t *testing.T) {
 }
 
 func TestWalkerHardlinkDetection(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("hardlink test requires elevated privileges on Windows")
-	}
-
 	tmpDir := t.TempDir()
 
 	original := filepath.Join(tmpDir, "original.txt")
@@ -695,9 +675,6 @@ func TestWalkerHardlinkDetection(t *testing.T) {
 }
 
 func TestWalkerWithErrors(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test uses Unix-specific permission model")
-	}
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user")
 	}

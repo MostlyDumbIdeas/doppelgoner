@@ -692,20 +692,18 @@ func TestEmptyGroupsNavigation(t *testing.T) {
 	m := NewModel(result, cfg)
 	m.ready = true
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	m = updated.(Model)
 
 	if m.cursor != 0 {
 		t.Errorf("cursor should stay at 0 for empty groups, got %d", m.cursor)
 	}
 
-	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
 	m = updated.(Model)
 	if m.screen != ScreenHelp {
 		t.Errorf("should be able to open help with empty groups, got %v", m.screen)
 	}
-
-	_ = cmd
 }
 
 func TestConfirmDialogLeftRight(t *testing.T) {

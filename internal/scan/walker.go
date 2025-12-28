@@ -17,11 +17,13 @@ type devInode struct {
 	ino uint64
 }
 
+// WalkResult holds files discovered during a walk along with any errors.
 type WalkResult struct {
 	Files  []FileInfo
 	Errors []ScanError
 }
 
+// Walker traverses directory trees collecting file metadata.
 type Walker struct {
 	roots          []string
 	minSize        int64
@@ -31,6 +33,7 @@ type Walker struct {
 	ignorePatterns []string
 }
 
+// NewWalker creates a Walker configured from the given roots and config.
 func NewWalker(roots []string, cfg *config.Config) *Walker {
 	return &Walker{
 		roots:          roots,
@@ -48,6 +51,7 @@ const (
 	initialFilesCapacity = 10000
 )
 
+// Walk traverses the roots and returns discovered files. Errors are logged but not returned.
 func (w *Walker) Walk(ctx context.Context, progress chan<- ScanProgress) ([]FileInfo, error) {
 	result := w.WalkWithErrors(ctx, progress)
 	if ctx.Err() != nil {
@@ -56,6 +60,7 @@ func (w *Walker) Walk(ctx context.Context, progress chan<- ScanProgress) ([]File
 	return result.Files, nil
 }
 
+// WalkWithErrors traverses the roots and returns files along with collected errors.
 func (w *Walker) WalkWithErrors(ctx context.Context, progress chan<- ScanProgress) WalkResult {
 	files := make([]FileInfo, 0, initialFilesCapacity)
 	var scanErrors []ScanError

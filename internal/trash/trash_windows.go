@@ -37,6 +37,22 @@ var (
 
 type windowsTrasher struct{}
 
+func NewTrasher() Trasher {
+	return &windowsTrasher{}
+}
+
+func (t *windowsTrasher) Supported() bool {
+	return true
+}
+
+func (t *windowsTrasher) Trash(path string) (string, error) {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", NewError(path, errors.ErrInternal, err)
+	}
+
+	pathW, err := windows.UTF16FromString(absPath)
+	if err != nil {
 		return "", NewError(absPath, errors.ErrInternal, err)
 	}
 	pathW = append(pathW, 0)

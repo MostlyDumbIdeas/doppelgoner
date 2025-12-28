@@ -1,3 +1,4 @@
+// Package scan provides duplicate file detection via progressive hashing.
 package scan
 
 import (
@@ -7,6 +8,7 @@ import (
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/errors"
 )
 
+// FileInfo holds metadata and hash values for a single file.
 type FileInfo struct {
 	Path            string
 	Size            int64
@@ -16,12 +18,14 @@ type FileInfo struct {
 	IsSuggestedKeep bool
 }
 
+// DuplicateGroup represents files that share identical content.
 type DuplicateGroup struct {
 	Hash  [32]byte
 	Size  int64
 	Files []FileInfo
 }
 
+// ReclaimableBytes returns the space that can be freed by deleting all but one copy.
 func (g DuplicateGroup) ReclaimableBytes() int64 {
 	if len(g.Files) <= 1 {
 		return 0
@@ -29,6 +33,7 @@ func (g DuplicateGroup) ReclaimableBytes() int64 {
 	return g.Size * int64(len(g.Files)-1)
 }
 
+// ScanProgress reports the current state of a scan operation.
 type ScanProgress struct {
 	Phase          ScanPhase
 	FilesScanned   int
@@ -38,8 +43,10 @@ type ScanProgress struct {
 	Groups         int
 }
 
+// ScanPhase represents the current stage of the duplicate detection pipeline.
 type ScanPhase int
 
+// Scan phases from enumeration through completion.
 const (
 	PhaseEnumerating ScanPhase = iota
 	PhaseGroupingSize
@@ -65,8 +72,10 @@ func (p ScanPhase) String() string {
 	}
 }
 
+// FileAction specifies what to do with a duplicate file.
 type FileAction int
 
+// File action constants for keep, trash, and delete operations.
 const (
 	ActionKeep FileAction = iota
 	ActionTrash
@@ -86,8 +95,10 @@ func (a FileAction) String() string {
 	}
 }
 
+// ErrorCategory is an alias for errors.Category for scan-specific error handling.
 type ErrorCategory = errors.Category
 
+// Error category constants for POSIX-aligned error classification.
 const (
 	ErrPermission  = errors.ErrPermission
 	ErrNotExist    = errors.ErrNotExist
@@ -98,8 +109,10 @@ const (
 	ErrInternal    = errors.ErrInternal
 )
 
+// ScanError is an alias for errors.ScanError for scan-specific error wrapping.
 type ScanError = errors.ScanError
 
+// ExecutionError wraps errors that occur during file removal operations.
 type ExecutionError struct {
 	Path     string
 	Action   FileAction
@@ -116,6 +129,7 @@ func (e ExecutionError) Unwrap() error {
 	return e.Err
 }
 
+// ScanResult holds the output of a complete duplicate scan.
 type ScanResult struct {
 	Groups      []DuplicateGroup
 	TotalFiles  int
@@ -126,6 +140,7 @@ type ScanResult struct {
 	Directories int
 }
 
+// ExecutionProgress tracks the state of file removal operations.
 type ExecutionProgress struct {
 	Total        int
 	Completed    int

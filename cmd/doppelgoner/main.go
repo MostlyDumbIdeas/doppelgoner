@@ -214,11 +214,11 @@ func runMain(cmd *cobra.Command, args []string) error {
 	}
 
 	logging.Info("scan completed", map[string]string{
-		"total_files":  fmt.Sprintf("%d", result.TotalFiles),
-		"groups":       fmt.Sprintf("%d", len(result.Groups)),
-		"reclaimable":  fmt.Sprintf("%d", result.Reclaimable),
-		"scan_errors":  fmt.Sprintf("%d", len(result.Errors)),
-		"duration_ms":  fmt.Sprintf("%d", result.Duration.Milliseconds()),
+		"total_files": fmt.Sprintf("%d", result.TotalFiles),
+		"groups":      fmt.Sprintf("%d", len(result.Groups)),
+		"reclaimable": fmt.Sprintf("%d", result.Reclaimable),
+		"scan_errors": fmt.Sprintf("%d", len(result.Errors)),
+		"duration_ms": fmt.Sprintf("%d", result.Duration.Milliseconds()),
 	})
 
 	for _, e := range result.Errors {

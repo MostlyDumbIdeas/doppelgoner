@@ -1,3 +1,4 @@
+// Package hash provides file hashing with xxHash64 for partial and BLAKE3 for full hashes.
 package hash
 
 import (
@@ -9,6 +10,7 @@ import (
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/errors"
 )
 
+// Buffer size and limit constants for hashing operations.
 const (
 	PartialHashSize    = 8 * 1024
 	FullHashBufferSize = 64 * 1024
@@ -18,7 +20,7 @@ const (
 var (
 	initOnce      sync.Once
 	fileSemaphore chan struct{}
-	fileLimit     int = DefaultFileLimit
+	fileLimit     = DefaultFileLimit
 	fileLimitMu   sync.RWMutex
 )
 
@@ -45,6 +47,7 @@ func initSemaphore() {
 	})
 }
 
+// SetFileLimit sets the maximum number of concurrent file handles.
 func SetFileLimit(limit int) {
 	fileLimitMu.Lock()
 	defer fileLimitMu.Unlock()
@@ -54,12 +57,14 @@ func SetFileLimit(limit int) {
 	fileLimit = limit
 }
 
+// GetFileLimit returns the current file handle limit.
 func GetFileLimit() int {
 	fileLimitMu.RLock()
 	defer fileLimitMu.RUnlock()
 	return fileLimit
 }
 
+// WithFileLimit runs fn while holding a semaphore slot to limit concurrent file access.
 func WithFileLimit(ctx context.Context, fn func() error) error {
 	const maxRetries = 3
 	const backoffBase = 100 * time.Millisecond
@@ -103,10 +108,12 @@ func WithFileLimit(ctx context.Context, fn func() error) error {
 	return goerrors.New("failed to acquire file handle")
 }
 
+// CategorizeError classifies an error into a POSIX-aligned category.
 func CategorizeError(err error) errors.Category {
 	return errors.CategorizeError(err)
 }
 
+// WrapError creates a ScanError with the appropriate category and timestamp.
 func WrapError(path string, err error) errors.ScanError {
 	return errors.WrapError(path, err)
 }

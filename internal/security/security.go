@@ -8,16 +8,19 @@ import (
 	"strings"
 )
 
+// ValidatedPath holds the result of path validation for deletion.
 type ValidatedPath struct {
 	Original  string
 	Resolved  string
 	IsSymlink bool
 }
 
+// PathValidator ensures file operations stay within allowed directory roots.
 type PathValidator struct {
 	allowedRoots []string
 }
 
+// NewPathValidator creates a validator that constrains operations to the given roots.
 func NewPathValidator(roots []string) (*PathValidator, error) {
 	if len(roots) == 0 {
 		return nil, fmt.Errorf("at least one root path required")
@@ -39,6 +42,7 @@ func NewPathValidator(roots []string) (*PathValidator, error) {
 	return &PathValidator{allowedRoots: absRoots}, nil
 }
 
+// ValidatePath checks that the given path is within an allowed root.
 func (v *PathValidator) ValidatePath(path string) error {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -58,11 +62,13 @@ func (v *PathValidator) ValidatePath(path string) error {
 	return fmt.Errorf("path %q is outside allowed scan roots", path)
 }
 
+// ValidatePathForDeletion validates a path for safe deletion.
 func (v *PathValidator) ValidatePathForDeletion(path string) error {
 	_, err := v.ValidatePathForDeletionResolved(path)
 	return err
 }
 
+// ValidatePathForDeletionResolved validates and resolves a path for safe deletion.
 func (v *PathValidator) ValidatePathForDeletionResolved(path string) (*ValidatedPath, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -114,6 +120,7 @@ func isWithinRoot(path, root string) bool {
 	return strings.HasPrefix(cleanPath, rootWithSep)
 }
 
+// AllowedRoots returns a copy of the allowed root paths.
 func (v *PathValidator) AllowedRoots() []string {
 	result := make([]string, len(v.allowedRoots))
 	copy(result, v.allowedRoots)

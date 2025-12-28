@@ -3,6 +3,7 @@ package ui
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -25,7 +26,7 @@ const (
 )
 
 func (ft FileType) String() string {
-	switch ft {
+	switch ft { //nolint:exhaustive
 	case FileTypeText:
 		return "Text"
 	case FileTypeBinary:
@@ -234,7 +235,7 @@ func GeneratePreview(path string, maxLines int, maxBytes int64) (*PreviewInfo, e
 
 	preview.FileType, preview.MimeType = detectFileType(path)
 
-	switch preview.FileType {
+	switch preview.FileType { //nolint:exhaustive
 	case FileTypeText:
 		content, err := readTextPreview(path, maxLines)
 		if err != nil {
@@ -472,11 +473,11 @@ func detectByContent(path string) string {
 	if err != nil {
 		return ""
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	buf := make([]byte, 512)
 	n, err := f.Read(buf)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return ""
 	}
 	if n == 0 {
@@ -491,11 +492,11 @@ func isLikelyText(path string) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	buf := make([]byte, 512)
 	n, err := f.Read(buf)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return false
 	}
 	if n == 0 {
@@ -539,7 +540,7 @@ func readTextPreview(path string, maxLines int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var lines []string
 	scanner := bufio.NewScanner(f)
@@ -566,11 +567,11 @@ func readHexPreview(path string, maxBytes int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	buf := make([]byte, maxBytes)
 	n, err := f.Read(buf)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
 	if n == 0 {

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"testing"
 	"time"
@@ -395,6 +394,7 @@ func mockFullHasher(results map[string][32]byte, errs map[string]error) FullHash
 	}
 }
 
+//nolint:unparam
 func mockSmallFileHasher(partialResults map[string]uint64, fullResults map[string][32]byte, errs map[string]error) SmallFileHasher {
 	return func(ctx context.Context, path string) (uint64, [32]byte, error) {
 		if err := ctx.Err(); err != nil {
@@ -1043,9 +1043,6 @@ func TestScanWithHashers_DurationTracking(t *testing.T) {
 }
 
 func TestScanWithHashers_ErrorCollection(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("permission test not reliable on Windows")
-	}
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user")
 	}

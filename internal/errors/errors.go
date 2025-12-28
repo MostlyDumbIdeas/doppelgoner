@@ -1,3 +1,4 @@
+// Package errors provides shared error types for doppelgoner.
 package errors
 
 import (
@@ -5,8 +6,10 @@ import (
 	"time"
 )
 
+// Category represents a POSIX-aligned error classification.
 type Category int
 
+// Error category constants for common filesystem errors.
 const (
 	ErrPermission Category = iota
 	ErrNotExist
@@ -38,6 +41,7 @@ func (c Category) String() string {
 	}
 }
 
+// ScanError wraps filesystem errors with path and category metadata.
 type ScanError struct {
 	Path     string
 	Category Category

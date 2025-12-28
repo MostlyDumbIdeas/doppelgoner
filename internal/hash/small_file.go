@@ -10,10 +10,12 @@ import (
 	"github.com/zeebo/blake3"
 )
 
+// SmallFileHash computes both partial and full hashes in one read for small files.
 func SmallFileHash(path string) (uint64, [32]byte, error) {
 	return SmallFileHashContext(context.Background(), path)
 }
 
+// SmallFileHashContext computes both partial and full hashes with context support.
 func SmallFileHashContext(ctx context.Context, path string) (uint64, [32]byte, error) {
 	var partialHash uint64
 	var fullHash [32]byte

@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+// CategorizeError classifies an error into a POSIX-aligned category.
 func CategorizeError(err error) Category {
 	if err == nil {
 		return ErrInternal
@@ -25,6 +26,7 @@ func CategorizeError(err error) Category {
 	return ErrIO
 }
 
+// WrapError creates a ScanError with the appropriate category and timestamp.
 func WrapError(path string, err error) ScanError {
 	return ScanError{
 		Path:     path,
@@ -34,6 +36,7 @@ func WrapError(path string, err error) ScanError {
 	}
 }
 
+// IsTooManyFilesError returns true if the error is EMFILE or ENFILE.
 func IsTooManyFilesError(err error) bool {
 	return isTooManyFilesError(err)
 }
