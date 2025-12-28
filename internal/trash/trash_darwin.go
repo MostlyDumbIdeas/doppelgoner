@@ -108,7 +108,7 @@ func categorizeOsascriptError(errMsg string) errors.Category {
 	}
 
 	if strings.Contains(lower, "permission") || strings.Contains(lower, "access") ||
-		strings.Contains(lower, "not allowed") {
+		strings.Contains(lower, "not allowed") || strings.Contains(lower, "not authorized") {
 		return errors.ErrPermission
 	}
 
