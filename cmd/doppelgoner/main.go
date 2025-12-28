@@ -18,6 +18,7 @@ import (
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/config"
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/output"
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/scan"
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/ui"
 	"github.com/spf13/cobra"
 )
 
@@ -196,7 +197,7 @@ func runMain(cmd *cobra.Command, args []string) error {
 		return output.WriteText(os.Stdout, result)
 	}
 
-	return launchTUI(result)
+	return launchTUI(result, cfg)
 }
 
 func loadConfig() (*config.Config, []config.LoadWarning, error) {
@@ -341,7 +342,6 @@ func displayProgress(progress <-chan scan.ScanProgress) {
 	fmt.Fprintln(os.Stderr)
 }
 
-func launchTUI(result *scan.ScanResult) error {
-	fmt.Fprintln(os.Stderr, "TUI not yet implemented. Use --json or --dry-run for output.")
-	return output.WriteText(os.Stdout, result)
+func launchTUI(result *scan.ScanResult, cfg *config.Config) error {
+	return ui.Run(result, cfg)
 }
