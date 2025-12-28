@@ -139,11 +139,7 @@ func NewModel(result *scan.ScanResult, cfg *config.Config) Model {
 	for i, g := range result.Groups {
 		m.expanded[i] = false
 		for _, f := range g.Files {
-			if f.IsSuggestedKeep {
-				m.fileActions[f.Path] = scan.ActionKeep
-			} else {
-				m.fileActions[f.Path] = scan.ActionTrash
-			}
+			m.fileActions[f.Path] = scan.ActionKeep
 		}
 	}
 
@@ -550,8 +546,10 @@ func (m *Model) trashAllInGroup() {
 	}
 
 	g := m.groups[m.cursor]
-	for _, f := range g.Files {
-		if m.fileActions[f.Path] != scan.ActionKeep {
+	for i, f := range g.Files {
+		if i == 0 {
+			m.fileActions[f.Path] = scan.ActionKeep
+		} else {
 			m.fileActions[f.Path] = scan.ActionTrash
 		}
 	}
@@ -564,11 +562,7 @@ func (m *Model) resetGroupActions() {
 
 	g := m.groups[m.cursor]
 	for _, f := range g.Files {
-		if f.IsSuggestedKeep {
-			m.fileActions[f.Path] = scan.ActionKeep
-		} else {
-			m.fileActions[f.Path] = scan.ActionTrash
-		}
+		m.fileActions[f.Path] = scan.ActionKeep
 	}
 }
 

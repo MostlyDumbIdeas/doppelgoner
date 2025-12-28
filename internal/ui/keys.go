@@ -71,7 +71,7 @@ func DefaultKeyMap() KeyMap {
 		),
 		TrashAllGroup: key.NewBinding(
 			key.WithKeys("T"),
-			key.WithHelp("T", "trash all except keep"),
+			key.WithHelp("T", "select all (trash dupes)"),
 		),
 		CycleAction: key.NewBinding(
 			key.WithKeys("c"),
@@ -79,7 +79,7 @@ func DefaultKeyMap() KeyMap {
 		),
 		ResetGroup: key.NewBinding(
 			key.WithKeys("r"),
-			key.WithHelp("r", "reset to defaults"),
+			key.WithHelp("r", "deselect all (keep all)"),
 		),
 		CopyPath: key.NewBinding(
 			key.WithKeys("Y"),

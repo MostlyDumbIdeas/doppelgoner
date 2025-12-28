@@ -41,12 +41,12 @@ func TestModelInit(t *testing.T) {
 
 	action1 := m.fileActions["/path/to/file1.txt"]
 	if action1 != scan.ActionKeep {
-		t.Errorf("expected suggested keep file to be ActionKeep, got %v", action1)
+		t.Errorf("expected file1 to be ActionKeep, got %v", action1)
 	}
 
 	action2 := m.fileActions["/path/to/file2.txt"]
-	if action2 != scan.ActionTrash {
-		t.Errorf("expected non-suggested file to be ActionTrash, got %v", action2)
+	if action2 != scan.ActionKeep {
+		t.Errorf("expected file2 to be ActionKeep (conservative default), got %v", action2)
 	}
 
 	if m.expanded[0] {
@@ -169,8 +169,8 @@ func TestModelUpdate_ActionToggling(t *testing.T) {
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
 
-	if m.fileActions["/a/file2.txt"] != scan.ActionTrash {
-		t.Errorf("expected file2 to be ActionTrash initially, got %v", m.fileActions["/a/file2.txt"])
+	if m.fileActions["/a/file2.txt"] != scan.ActionKeep {
+		t.Errorf("expected file2 to be ActionKeep initially (conservative default), got %v", m.fileActions["/a/file2.txt"])
 	}
 
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
@@ -365,25 +365,20 @@ func TestTrashAllInGroup(t *testing.T) {
 	m := NewModel(result, cfg)
 	m.ready = true
 
-	m.fileActions["/a/file1.txt"] = scan.ActionKeep
-	m.fileActions["/a/file2.txt"] = scan.ActionKeep
-	m.fileActions["/a/file3.txt"] = scan.ActionDelete
-	m.fileActions["/a/file4.txt"] = scan.ActionTrash
-
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'T'}})
 	m = updated.(Model)
 
 	if m.fileActions["/a/file1.txt"] != scan.ActionKeep {
-		t.Errorf("expected user-selected KEEP to be preserved, got %v", m.fileActions["/a/file1.txt"])
+		t.Errorf("expected first file to be KEEP after T, got %v", m.fileActions["/a/file1.txt"])
 	}
-	if m.fileActions["/a/file2.txt"] != scan.ActionKeep {
-		t.Errorf("expected user-selected KEEP to be preserved, got %v", m.fileActions["/a/file2.txt"])
+	if m.fileActions["/a/file2.txt"] != scan.ActionTrash {
+		t.Errorf("expected file2 to be TRASH after T, got %v", m.fileActions["/a/file2.txt"])
 	}
 	if m.fileActions["/a/file3.txt"] != scan.ActionTrash {
-		t.Errorf("expected DELETE to become TRASH after T, got %v", m.fileActions["/a/file3.txt"])
+		t.Errorf("expected file3 to be TRASH after T, got %v", m.fileActions["/a/file3.txt"])
 	}
 	if m.fileActions["/a/file4.txt"] != scan.ActionTrash {
-		t.Errorf("expected TRASH to stay TRASH after T, got %v", m.fileActions["/a/file4.txt"])
+		t.Errorf("expected file4 to be TRASH after T, got %v", m.fileActions["/a/file4.txt"])
 	}
 }
 
@@ -657,8 +652,8 @@ func TestGettersExposed(t *testing.T) {
 	}
 
 	action := m.GetFileAction("/test.txt")
-	if action != scan.ActionTrash {
-		t.Errorf("GetFileAction() = %v, want ActionTrash", action)
+	if action != scan.ActionKeep {
+		t.Errorf("GetFileAction() = %v, want ActionKeep (conservative default)", action)
 	}
 }
 
@@ -678,6 +673,8 @@ func TestScreenExecutingState(t *testing.T) {
 	cfg := config.DefaultConfig()
 	m := NewModel(result, cfg)
 	m.ready = true
+
+	m.fileActions["/a/file2.txt"] = scan.ActionTrash
 
 	m.startExecution()
 
@@ -902,6 +899,8 @@ func TestTrasherSupportedCheck(t *testing.T) {
 	cfg := config.DefaultConfig()
 	m := NewModel(result, cfg)
 
+	m.fileActions["/a/file2.txt"] = scan.ActionTrash
+
 	mock := &mockTrasher{supported: false}
 	m.trasher = mock
 
@@ -1106,26 +1105,26 @@ func TestCycleCurrentFileAction(t *testing.T) {
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	m = updated.(Model)
 
+	if m.fileActions["/a/file2.txt"] != scan.ActionKeep {
+		t.Errorf("expected initial action = ActionKeep, got %v", m.fileActions["/a/file2.txt"])
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	m = updated.(Model)
 	if m.fileActions["/a/file2.txt"] != scan.ActionTrash {
-		t.Errorf("expected initial action = ActionTrash, got %v", m.fileActions["/a/file2.txt"])
+		t.Errorf("expected action = ActionTrash after first cycle, got %v", m.fileActions["/a/file2.txt"])
 	}
 
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
 	m = updated.(Model)
 	if m.fileActions["/a/file2.txt"] != scan.ActionDelete {
-		t.Errorf("expected action = ActionDelete after first cycle, got %v", m.fileActions["/a/file2.txt"])
+		t.Errorf("expected action = ActionDelete after second cycle, got %v", m.fileActions["/a/file2.txt"])
 	}
 
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
 	m = updated.(Model)
 	if m.fileActions["/a/file2.txt"] != scan.ActionKeep {
-		t.Errorf("expected action = ActionKeep after second cycle, got %v", m.fileActions["/a/file2.txt"])
-	}
-
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
-	m = updated.(Model)
-	if m.fileActions["/a/file2.txt"] != scan.ActionTrash {
-		t.Errorf("expected action = ActionTrash after third cycle, got %v", m.fileActions["/a/file2.txt"])
+		t.Errorf("expected action = ActionKeep after third cycle, got %v", m.fileActions["/a/file2.txt"])
 	}
 }
 
@@ -1176,20 +1175,20 @@ func TestResetGroupActions(t *testing.T) {
 	m.ready = true
 
 	m.fileActions["/a/file1.txt"] = scan.ActionDelete
-	m.fileActions["/a/file2.txt"] = scan.ActionKeep
-	m.fileActions["/a/file3.txt"] = scan.ActionKeep
+	m.fileActions["/a/file2.txt"] = scan.ActionTrash
+	m.fileActions["/a/file3.txt"] = scan.ActionTrash
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
 	m = updated.(Model)
 
 	if m.fileActions["/a/file1.txt"] != scan.ActionKeep {
-		t.Errorf("expected suggested keep file to be ActionKeep after reset, got %v", m.fileActions["/a/file1.txt"])
+		t.Errorf("expected file1 to be ActionKeep after reset, got %v", m.fileActions["/a/file1.txt"])
 	}
-	if m.fileActions["/a/file2.txt"] != scan.ActionTrash {
-		t.Errorf("expected non-suggested file to be ActionTrash after reset, got %v", m.fileActions["/a/file2.txt"])
+	if m.fileActions["/a/file2.txt"] != scan.ActionKeep {
+		t.Errorf("expected file2 to be ActionKeep after reset, got %v", m.fileActions["/a/file2.txt"])
 	}
-	if m.fileActions["/a/file3.txt"] != scan.ActionTrash {
-		t.Errorf("expected non-suggested file to be ActionTrash after reset, got %v", m.fileActions["/a/file3.txt"])
+	if m.fileActions["/a/file3.txt"] != scan.ActionKeep {
+		t.Errorf("expected file3 to be ActionKeep after reset, got %v", m.fileActions["/a/file3.txt"])
 	}
 }
 
