@@ -500,9 +500,37 @@ func (m Model) viewComplete() string {
 	}
 
 	b.WriteString("\n")
-	b.WriteString(m.styles.Muted.Render("Press 'q' to exit"))
+	remainingGroups := m.countRemainingGroups()
+	if remainingGroups > 0 {
+		b.WriteString(m.styles.Muted.Render(fmt.Sprintf("Press 'enter' to continue (%d groups remaining) or 'q' to exit", remainingGroups)))
+	} else {
+		b.WriteString(m.styles.Muted.Render("Press 'q' to exit"))
+	}
 
 	return b.String()
+}
+
+func (m Model) countRemainingGroups() int {
+	processedPaths := make(map[string]bool)
+	for _, item := range m.execFileQueue {
+		if _, hasError := m.execErrorPaths[item.path]; !hasError {
+			processedPaths[item.path] = true
+		}
+	}
+
+	count := 0
+	for _, g := range m.groups {
+		remainingFiles := 0
+		for _, f := range g.Files {
+			if !processedPaths[f.Path] {
+				remainingFiles++
+			}
+		}
+		if remainingFiles > 1 {
+			count++
+		}
+	}
+	return count
 }
 
 func (m Model) viewHelp() string {

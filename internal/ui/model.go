@@ -86,6 +86,7 @@ type Model struct {
 	executing        bool
 	execProgress     scan.ExecutionProgress
 	execErrors       []scan.ExecutionError
+	execErrorPaths   map[string]bool
 	execFileQueue    []execQueueItem
 	execQueueIdx     int
 	highContrast     bool
@@ -247,6 +248,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Err:      msg.err,
 				Time:     time.Now(),
 			})
+			if m.execErrorPaths == nil {
+				m.execErrorPaths = make(map[string]bool)
+			}
+			m.execErrorPaths[msg.path] = true
 		} else {
 			if msg.wasTrashOp {
 				m.execProgress.Trashed++
@@ -334,8 +339,61 @@ func (m *Model) handleCompleteKeys(msg tea.KeyMsg) tea.Cmd {
 	switch {
 	case key.Matches(msg, m.keys.Quit), key.Matches(msg, m.keys.Cancel):
 		return tea.Quit
+	case key.Matches(msg, m.keys.Expand):
+		return m.continueAfterExecution()
 	}
 	return nil
+}
+
+func (m *Model) continueAfterExecution() tea.Cmd {
+	processedPaths := make(map[string]bool)
+	for _, item := range m.execFileQueue {
+		if _, hasError := m.execErrorPaths[item.path]; !hasError {
+			processedPaths[item.path] = true
+		}
+	}
+
+	var remainingGroups []scan.DuplicateGroup
+	for _, g := range m.groups {
+		var remainingFiles []scan.FileInfo
+		for _, f := range g.Files {
+			if !processedPaths[f.Path] {
+				remainingFiles = append(remainingFiles, f)
+			}
+		}
+		if len(remainingFiles) > 1 {
+			remainingGroups = append(remainingGroups, scan.DuplicateGroup{Files: remainingFiles})
+		}
+	}
+
+	if len(remainingGroups) == 0 {
+		return tea.Quit
+	}
+
+	m.groups = remainingGroups
+	m.cursor = 0
+	m.fileCursor = 0
+	m.groupScrollOffset = 0
+	m.fileScrollOffset = 0
+	m.searchMode = false
+	m.searchActive = false
+	m.searchQuery = ""
+	m.filteredGroups = nil
+	m.executing = false
+	m.execFileQueue = nil
+	m.execQueueIdx = 0
+	m.execErrors = nil
+	m.execErrorPaths = nil
+	m.execProgress = scan.ExecutionProgress{}
+
+	for path := range m.fileActions {
+		if processedPaths[path] {
+			delete(m.fileActions, path)
+		}
+	}
+
+	m.screen = ScreenGroups
+	return m.updatePreviewIfNeeded()
 }
 
 func (m *Model) handleGroupsKeys(msg tea.KeyMsg) tea.Cmd {
