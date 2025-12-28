@@ -8,6 +8,7 @@ import (
 
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/config"
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/hash"
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/logging"
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/scan"
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/trash"
 	"github.com/charmbracelet/bubbles/help"
@@ -15,6 +16,8 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/dustin/go-humanize"
+	"github.com/pkg/browser"
+	"golang.design/x/clipboard"
 )
 
 type Screen int
@@ -26,6 +29,31 @@ const (
 	ScreenComplete
 	ScreenHelp
 )
+
+type ClipboardWriter interface {
+	Available() bool
+	Write(text string) error
+}
+
+type realClipboard struct {
+	available bool
+}
+
+func newRealClipboard() *realClipboard {
+	err := clipboard.Init()
+	return &realClipboard{available: err == nil}
+}
+
+func (c *realClipboard) Available() bool {
+	return c.available
+}
+
+func (c *realClipboard) Write(text string) error {
+	clipboard.Write(clipboard.FmtText, []byte(text))
+	return nil
+}
+
+const statusMessageTimeout = 3 * time.Second
 
 type Model struct {
 	phase            scan.ScanPhase
@@ -56,7 +84,8 @@ type Model struct {
 	trasher          trash.Trasher
 	homeDir          string
 	statusMsg        string
-	statusMsgTime    time.Time
+	clipboard        ClipboardWriter
+	scanErrors       []scan.ScanError
 }
 
 type execQueueItem struct {
@@ -99,6 +128,8 @@ func NewModel(result *scan.ScanResult, cfg *config.Config) Model {
 		help:         help.New(),
 		trasher:      trash.NewTrasher(),
 		homeDir:      homeDir,
+		clipboard:    newRealClipboard(),
+		scanErrors:   result.Errors,
 	}
 
 	if len(result.Groups) == 0 {
@@ -347,16 +378,31 @@ func (m *Model) handleGroupsKeys(msg tea.KeyMsg) tea.Cmd {
 		m.prevFile()
 
 	case key.Matches(msg, m.keys.Keep):
-		m.setCurrentFileAction(scan.ActionKeep)
+		return m.setCurrentFileAction(scan.ActionKeep)
 
 	case key.Matches(msg, m.keys.Trash):
-		m.toggleCurrentFileAction(scan.ActionTrash)
+		return m.toggleCurrentFileAction(scan.ActionTrash)
 
 	case key.Matches(msg, m.keys.Delete):
-		m.toggleCurrentFileAction(scan.ActionDelete)
+		return m.toggleCurrentFileAction(scan.ActionDelete)
 
 	case key.Matches(msg, m.keys.TrashAllGroup):
 		m.trashAllInGroup()
+
+	case key.Matches(msg, m.keys.CycleAction):
+		return m.cycleCurrentFileAction()
+
+	case key.Matches(msg, m.keys.ResetGroup):
+		m.resetGroupActions()
+
+	case key.Matches(msg, m.keys.CopyPath):
+		return m.copyCurrentFilePath()
+
+	case key.Matches(msg, m.keys.OpenFile):
+		return m.openCurrentFile()
+
+	case key.Matches(msg, m.keys.OpenDir):
+		return m.openCurrentFileDir()
 
 	case key.Matches(msg, m.keys.Apply):
 		if m.validateActions() {
@@ -364,8 +410,7 @@ func (m *Model) handleGroupsKeys(msg tea.KeyMsg) tea.Cmd {
 			m.confirmButton = 0
 		} else {
 			m.statusMsg = "Each group must have at least one file marked as KEEP"
-			m.statusMsgTime = time.Now()
-			return tea.Tick(3*time.Second, func(time.Time) tea.Msg {
+			return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
 				return clearStatusMsg{}
 			})
 		}
@@ -460,35 +505,59 @@ func (m *Model) prevFile() {
 	}
 }
 
-func (m *Model) setCurrentFileAction(action scan.FileAction) {
+func (m *Model) currentFile() *scan.FileInfo {
 	if m.cursor >= len(m.groups) || !m.expanded[m.cursor] {
-		return
+		return nil
 	}
-
 	g := m.groups[m.cursor]
-	if m.fileCursor < len(g.Files) {
-		path := g.Files[m.fileCursor].Path
-		m.fileActions[path] = action
+	if m.fileCursor >= len(g.Files) {
+		return nil
 	}
+	return &g.Files[m.fileCursor]
 }
 
-func (m *Model) toggleCurrentFileAction(action scan.FileAction) {
-	if m.cursor >= len(m.groups) || !m.expanded[m.cursor] {
+func (m *Model) setCurrentFileAction(action scan.FileAction) tea.Cmd {
+	f := m.currentFile()
+	if f == nil {
+		m.statusMsg = "Expand group to modify files"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+	m.fileActions[f.Path] = action
+	return nil
+}
+
+func (m *Model) toggleCurrentFileAction(action scan.FileAction) tea.Cmd {
+	f := m.currentFile()
+	if f == nil {
+		m.statusMsg = "Expand group to modify files"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+	if m.fileActions[f.Path] == action {
+		m.fileActions[f.Path] = scan.ActionKeep
+	} else {
+		m.fileActions[f.Path] = action
+	}
+	return nil
+}
+
+func (m *Model) trashAllInGroup() {
+	if m.cursor >= len(m.groups) {
 		return
 	}
 
 	g := m.groups[m.cursor]
-	if m.fileCursor < len(g.Files) {
-		path := g.Files[m.fileCursor].Path
-		if m.fileActions[path] == action {
-			m.fileActions[path] = scan.ActionKeep
-		} else {
-			m.fileActions[path] = action
+	for _, f := range g.Files {
+		if m.fileActions[f.Path] != scan.ActionKeep {
+			m.fileActions[f.Path] = scan.ActionTrash
 		}
 	}
 }
 
-func (m *Model) trashAllInGroup() {
+func (m *Model) resetGroupActions() {
 	if m.cursor >= len(m.groups) {
 		return
 	}
@@ -501,6 +570,110 @@ func (m *Model) trashAllInGroup() {
 			m.fileActions[f.Path] = scan.ActionTrash
 		}
 	}
+}
+
+func (m *Model) cycleCurrentFileAction() tea.Cmd {
+	f := m.currentFile()
+	if f == nil {
+		m.statusMsg = "Expand group to modify files"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+	current := m.fileActions[f.Path]
+	switch current {
+	case scan.ActionKeep:
+		m.fileActions[f.Path] = scan.ActionTrash
+	case scan.ActionTrash:
+		m.fileActions[f.Path] = scan.ActionDelete
+	case scan.ActionDelete:
+		m.fileActions[f.Path] = scan.ActionKeep
+	}
+	return nil
+}
+
+func (m *Model) getCurrentFilePath() string {
+	f := m.currentFile()
+	if f == nil {
+		return ""
+	}
+	return f.Path
+}
+
+func (m *Model) copyCurrentFilePath() tea.Cmd {
+	path := m.getCurrentFilePath()
+	if path == "" {
+		m.statusMsg = "Expand group to modify files"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+
+	if !m.clipboard.Available() {
+		m.statusMsg = "Clipboard not available"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+
+	m.clipboard.Write(path)
+	m.statusMsg = "Path copied to clipboard"
+	return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+		return clearStatusMsg{}
+	})
+}
+
+func (m *Model) openCurrentFile() tea.Cmd {
+	path := m.getCurrentFilePath()
+	if path == "" {
+		m.statusMsg = "Expand group to modify files"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		m.statusMsg = "File no longer exists"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+
+	err := browser.OpenFile(path)
+	if err != nil {
+		m.statusMsg = "Failed to open file: " + err.Error()
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+	return nil
+}
+
+func (m *Model) openCurrentFileDir() tea.Cmd {
+	path := m.getCurrentFilePath()
+	if path == "" {
+		m.statusMsg = "Expand group to modify files"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+
+	dir := filepath.Dir(path)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		m.statusMsg = "Directory no longer exists"
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+
+	err := browser.OpenFile(dir)
+	if err != nil {
+		m.statusMsg = "Failed to open directory: " + err.Error()
+		return tea.Tick(statusMessageTimeout, func(time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
+	}
+	return nil
 }
 
 func (m *Model) validateActions() bool {
@@ -594,6 +767,8 @@ func (m *Model) processNextFile() tea.Cmd {
 		case scan.ActionDelete:
 			err = os.Remove(item.path)
 		}
+
+		logging.LogDeletion(item.path, item.action.String(), item.size, err)
 
 		return fileOpResultMsg{
 			path:       item.path,

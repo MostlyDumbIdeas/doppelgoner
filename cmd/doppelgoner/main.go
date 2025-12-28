@@ -16,8 +16,10 @@ import (
 	"syscall"
 
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/config"
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/logging"
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/output"
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/scan"
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/security"
 	"github.com/MostlyDumbIdeas/doppelgoner/internal/ui"
 	"github.com/spf13/cobra"
 )
@@ -115,15 +117,30 @@ interactive interface, and allows users to selectively keep, trash, or delete du
 }
 
 func runMain(cmd *cobra.Command, args []string) error {
+	if security.IsRunningAsRoot() {
+		fmt.Fprintln(os.Stderr, "WARNING: Running as root is not recommended.")
+		fmt.Fprintln(os.Stderr, "Files deleted by root cannot easily be recovered.")
+		fmt.Fprintln(os.Stderr, "Consider running as a regular user instead.")
+		fmt.Fprintln(os.Stderr)
+	}
+
+	if flags.verbose {
+		logging.SetEnabled(true)
+		logging.SetLevel(logging.LevelDebug)
+		logging.Debug("verbose logging enabled", nil)
+	}
+
 	cfg, warnings, err := loadConfig()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		logging.Error("failed to load config", map[string]string{"error": err.Error()})
 		return &exitError{code: ExitError, err: err}
 	}
 
 	if flags.verbose {
 		for _, w := range warnings {
 			fmt.Fprintf(os.Stderr, "Warning: %s: %s\n", w.Source, w.Message)
+			logging.Warn("config warning", map[string]string{"source": w.Source, "message": w.Message})
 		}
 	}
 
@@ -168,6 +185,10 @@ func runMain(cmd *cobra.Command, args []string) error {
 		}()
 	}
 
+	logging.Info("starting scan", map[string]string{
+		"paths": strings.Join(paths, ", "),
+	})
+
 	result, err := scan.Scan(ctx, cfg, paths, progress)
 	if progress != nil {
 		close(progress)
@@ -176,6 +197,7 @@ func runMain(cmd *cobra.Command, args []string) error {
 
 	select {
 	case <-interrupted:
+		logging.Info("scan interrupted by signal", nil)
 		return &exitError{code: ExitInterrupted}
 	default:
 	}
@@ -183,10 +205,24 @@ func runMain(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		if ctx.Err() == context.Canceled {
 			fmt.Fprintln(os.Stderr, "\nScan interrupted")
+			logging.Info("scan canceled", nil)
 			return &exitError{code: ExitInterrupted}
 		}
 		fmt.Fprintf(os.Stderr, "Scan error: %v\n", err)
+		logging.Error("scan failed", map[string]string{"error": err.Error()})
 		return &exitError{code: ExitError, err: err}
+	}
+
+	logging.Info("scan completed", map[string]string{
+		"total_files":  fmt.Sprintf("%d", result.TotalFiles),
+		"groups":       fmt.Sprintf("%d", len(result.Groups)),
+		"reclaimable":  fmt.Sprintf("%d", result.Reclaimable),
+		"scan_errors":  fmt.Sprintf("%d", len(result.Errors)),
+		"duration_ms":  fmt.Sprintf("%d", result.Duration.Milliseconds()),
+	})
+
+	for _, e := range result.Errors {
+		logging.LogScanError(e.Path, e.Category.String(), e.Err)
 	}
 
 	if flags.jsonOutput {

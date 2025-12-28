@@ -1,3 +1,20 @@
+// Package ui implements the terminal user interface for doppelgoner.
+//
+// # Scan Error Display Design
+//
+// Scan errors are displayed in two locations:
+//   - Groups screen: Error count is shown in the subtitle bar (e.g., "| 5 scan errors")
+//     This provides visibility without cluttering the main file selection interface.
+//   - Complete screen: Full error details are shown in a scrollable list after execution,
+//     allowing users to review what failed without interrupting the workflow.
+//
+// This design was chosen because:
+//  1. Most scan errors are permission issues that don't affect the user's ability to work
+//     with the duplicates that were successfully found.
+//  2. Showing a full error list in the main groups view would reduce screen space for
+//     the primary task of selecting files.
+//  3. Users can still see errors exist via the count and review them after completing
+//     their file operations.
 package ui
 
 import (
@@ -18,6 +35,9 @@ func (m Model) viewGroups() string {
 
 	subtitle := fmt.Sprintf("Found %d duplicate groups (%s reclaimable)",
 		len(m.groups), formatBytes(m.reclaimable))
+	if len(m.scanErrors) > 0 {
+		subtitle += fmt.Sprintf(" | %d scan errors", len(m.scanErrors))
+	}
 	b.WriteString(m.styles.Subtitle.Render(subtitle))
 	b.WriteString("\n\n")
 
@@ -274,7 +294,7 @@ func (m Model) viewComplete() string {
 
 	if len(m.execErrors) > 0 {
 		b.WriteString("\n")
-		b.WriteString(m.styles.Error.Render(fmt.Sprintf("Errors (%d):", len(m.execErrors))))
+		b.WriteString(m.styles.Error.Render(fmt.Sprintf("Execution Errors (%d):", len(m.execErrors))))
 		b.WriteString("\n\n")
 
 		maxErrors := 10
@@ -287,6 +307,25 @@ func (m Model) viewComplete() string {
 			}
 			line := fmt.Sprintf("  %s %s: %v", e.Action, m.shortenPathWithCache(e.Path), e.Err)
 			b.WriteString(m.styles.Error.Render(line))
+			b.WriteString("\n")
+		}
+	}
+
+	if len(m.scanErrors) > 0 {
+		b.WriteString("\n")
+		b.WriteString(m.styles.Warning.Render(fmt.Sprintf("Scan Errors (%d):", len(m.scanErrors))))
+		b.WriteString("\n\n")
+
+		maxErrors := 10
+		for i, e := range m.scanErrors {
+			if i >= maxErrors {
+				remaining := len(m.scanErrors) - maxErrors
+				b.WriteString(m.styles.Muted.Render(fmt.Sprintf("  ... and %d more scan errors", remaining)))
+				b.WriteString("\n")
+				break
+			}
+			line := fmt.Sprintf("  [%s] %s: %v", e.Category, m.shortenPathWithCache(e.Path), e.Err)
+			b.WriteString(m.styles.Warning.Render(line))
 			b.WriteString("\n")
 		}
 	}
@@ -335,7 +374,17 @@ func (m Model) viewHelp() string {
 				{k.Keep.Help().Key, k.Keep.Help().Desc},
 				{k.Trash.Help().Key, k.Trash.Help().Desc},
 				{k.Delete.Help().Key, k.Delete.Help().Desc},
+				{k.CycleAction.Help().Key, k.CycleAction.Help().Desc},
 				{k.TrashAllGroup.Help().Key, k.TrashAllGroup.Help().Desc},
+				{k.ResetGroup.Help().Key, k.ResetGroup.Help().Desc},
+			},
+		},
+		{
+			name: "File Operations",
+			bindings: []struct{ keys, help string }{
+				{k.CopyPath.Help().Key, k.CopyPath.Help().Desc},
+				{k.OpenFile.Help().Key, k.OpenFile.Help().Desc},
+				{k.OpenDir.Help().Key, k.OpenDir.Help().Desc},
 			},
 		},
 		{

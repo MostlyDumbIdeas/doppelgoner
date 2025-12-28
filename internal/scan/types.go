@@ -109,7 +109,7 @@ type ExecutionError struct {
 }
 
 func (e ExecutionError) Error() string {
-	return fmt.Sprintf("%s %s: %s: %v", e.Action, e.Path, e.Category, e.Err)
+	return fmt.Sprintf("%s: %s: %s: %v", e.Category, e.Path, e.Action, e.Err)
 }
 
 func (e ExecutionError) Unwrap() error {

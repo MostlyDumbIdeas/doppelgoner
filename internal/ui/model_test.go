@@ -355,6 +355,7 @@ func TestTrashAllInGroup(t *testing.T) {
 					{Path: "/a/file1.txt", Size: 1024, IsSuggestedKeep: true},
 					{Path: "/a/file2.txt", Size: 1024},
 					{Path: "/a/file3.txt", Size: 1024},
+					{Path: "/a/file4.txt", Size: 1024},
 				},
 			},
 		},
@@ -364,21 +365,25 @@ func TestTrashAllInGroup(t *testing.T) {
 	m := NewModel(result, cfg)
 	m.ready = true
 
-	m.fileActions["/a/file1.txt"] = scan.ActionTrash
+	m.fileActions["/a/file1.txt"] = scan.ActionKeep
 	m.fileActions["/a/file2.txt"] = scan.ActionKeep
-	m.fileActions["/a/file3.txt"] = scan.ActionKeep
+	m.fileActions["/a/file3.txt"] = scan.ActionDelete
+	m.fileActions["/a/file4.txt"] = scan.ActionTrash
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'T'}})
 	m = updated.(Model)
 
 	if m.fileActions["/a/file1.txt"] != scan.ActionKeep {
-		t.Errorf("expected suggested keep file to be KEEP after T, got %v", m.fileActions["/a/file1.txt"])
+		t.Errorf("expected user-selected KEEP to be preserved, got %v", m.fileActions["/a/file1.txt"])
 	}
-	if m.fileActions["/a/file2.txt"] != scan.ActionTrash {
-		t.Errorf("expected non-suggested file to be TRASH after T, got %v", m.fileActions["/a/file2.txt"])
+	if m.fileActions["/a/file2.txt"] != scan.ActionKeep {
+		t.Errorf("expected user-selected KEEP to be preserved, got %v", m.fileActions["/a/file2.txt"])
 	}
 	if m.fileActions["/a/file3.txt"] != scan.ActionTrash {
-		t.Errorf("expected non-suggested file to be TRASH after T, got %v", m.fileActions["/a/file3.txt"])
+		t.Errorf("expected DELETE to become TRASH after T, got %v", m.fileActions["/a/file3.txt"])
+	}
+	if m.fileActions["/a/file4.txt"] != scan.ActionTrash {
+		t.Errorf("expected TRASH to stay TRASH after T, got %v", m.fileActions["/a/file4.txt"])
 	}
 }
 
@@ -855,6 +860,23 @@ type mockTrasher struct {
 	trashErr    error
 }
 
+type mockClipboard struct {
+	available    bool
+	writeCalled  bool
+	writtenText  string
+	writeErr     error
+}
+
+func (c *mockClipboard) Available() bool {
+	return c.available
+}
+
+func (c *mockClipboard) Write(text string) error {
+	c.writeCalled = true
+	c.writtenText = text
+	return c.writeErr
+}
+
 func (m *mockTrasher) Trash(path string) (string, error) {
 	m.trashCalled = true
 	return "/trash/" + path, m.trashErr
@@ -1058,5 +1080,439 @@ func TestEmptyExecQueue(t *testing.T) {
 	}
 	if m.executing {
 		t.Error("expected executing = false")
+	}
+}
+
+func TestCycleCurrentFileAction(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024, IsSuggestedKeep: true},
+					{Path: "/a/file2.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = updated.(Model)
+
+	if m.fileActions["/a/file2.txt"] != scan.ActionTrash {
+		t.Errorf("expected initial action = ActionTrash, got %v", m.fileActions["/a/file2.txt"])
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	m = updated.(Model)
+	if m.fileActions["/a/file2.txt"] != scan.ActionDelete {
+		t.Errorf("expected action = ActionDelete after first cycle, got %v", m.fileActions["/a/file2.txt"])
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	m = updated.(Model)
+	if m.fileActions["/a/file2.txt"] != scan.ActionKeep {
+		t.Errorf("expected action = ActionKeep after second cycle, got %v", m.fileActions["/a/file2.txt"])
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	m = updated.(Model)
+	if m.fileActions["/a/file2.txt"] != scan.ActionTrash {
+		t.Errorf("expected action = ActionTrash after third cycle, got %v", m.fileActions["/a/file2.txt"])
+	}
+}
+
+func TestCycleActionRequiresExpanded(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024, IsSuggestedKeep: true},
+					{Path: "/a/file2.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	originalAction := m.fileActions["/a/file2.txt"]
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	m = updated.(Model)
+
+	if m.fileActions["/a/file2.txt"] != originalAction {
+		t.Errorf("cycle should not work when group not expanded, action changed from %v to %v",
+			originalAction, m.fileActions["/a/file2.txt"])
+	}
+}
+
+func TestResetGroupActions(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024, IsSuggestedKeep: true},
+					{Path: "/a/file2.txt", Size: 1024},
+					{Path: "/a/file3.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	m.fileActions["/a/file1.txt"] = scan.ActionDelete
+	m.fileActions["/a/file2.txt"] = scan.ActionKeep
+	m.fileActions["/a/file3.txt"] = scan.ActionKeep
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m = updated.(Model)
+
+	if m.fileActions["/a/file1.txt"] != scan.ActionKeep {
+		t.Errorf("expected suggested keep file to be ActionKeep after reset, got %v", m.fileActions["/a/file1.txt"])
+	}
+	if m.fileActions["/a/file2.txt"] != scan.ActionTrash {
+		t.Errorf("expected non-suggested file to be ActionTrash after reset, got %v", m.fileActions["/a/file2.txt"])
+	}
+	if m.fileActions["/a/file3.txt"] != scan.ActionTrash {
+		t.Errorf("expected non-suggested file to be ActionTrash after reset, got %v", m.fileActions["/a/file3.txt"])
+	}
+}
+
+func TestCycleFromKeep(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024, IsSuggestedKeep: true},
+					{Path: "/a/file2.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+
+	m.fileActions["/a/file1.txt"] = scan.ActionKeep
+	if m.fileActions["/a/file1.txt"] != scan.ActionKeep {
+		t.Errorf("expected initial action = ActionKeep, got %v", m.fileActions["/a/file1.txt"])
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	m = updated.(Model)
+	if m.fileActions["/a/file1.txt"] != scan.ActionTrash {
+		t.Errorf("expected action = ActionTrash after cycling from Keep, got %v", m.fileActions["/a/file1.txt"])
+	}
+}
+
+func TestClipboardCopySuccess(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	mock := &mockClipboard{available: true}
+	m.clipboard = mock
+
+	m.expanded[0] = true
+	m.fileCursor = 0
+
+	cmd := m.copyCurrentFilePath()
+
+	if !mock.writeCalled {
+		t.Error("expected clipboard.Write to be called")
+	}
+	if mock.writtenText != "/a/file1.txt" {
+		t.Errorf("expected written text = /a/file1.txt, got %q", mock.writtenText)
+	}
+	if m.statusMsg != "Path copied to clipboard" {
+		t.Errorf("expected status message, got %q", m.statusMsg)
+	}
+	if cmd == nil {
+		t.Error("expected cmd for clearing status")
+	}
+}
+
+func TestClipboardNotAvailable(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	mock := &mockClipboard{available: false}
+	m.clipboard = mock
+
+	m.expanded[0] = true
+	m.fileCursor = 0
+
+	cmd := m.copyCurrentFilePath()
+
+	if mock.writeCalled {
+		t.Error("expected clipboard.Write NOT to be called when unavailable")
+	}
+	if m.statusMsg != "Clipboard not available" {
+		t.Errorf("expected 'Clipboard not available' status, got %q", m.statusMsg)
+	}
+	if cmd == nil {
+		t.Error("expected cmd for clearing status")
+	}
+}
+
+func TestCollapsedGroupShowsStatusMessage(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024},
+					{Path: "/a/file2.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	m = updated.(Model)
+
+	if m.statusMsg != "Expand group to modify files" {
+		t.Errorf("expected 'Expand group to modify files' status, got %q", m.statusMsg)
+	}
+	if cmd == nil {
+		t.Error("expected cmd for clearing status message")
+	}
+
+	m.statusMsg = ""
+
+	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'K'}})
+	m = updated.(Model)
+
+	if m.statusMsg != "Expand group to modify files" {
+		t.Errorf("expected 'Expand group to modify files' status for Keep, got %q", m.statusMsg)
+	}
+	if cmd == nil {
+		t.Error("expected cmd for clearing status message on Keep")
+	}
+
+	m.statusMsg = ""
+
+	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'t'}})
+	m = updated.(Model)
+
+	if m.statusMsg != "Expand group to modify files" {
+		t.Errorf("expected 'Expand group to modify files' status for Trash, got %q", m.statusMsg)
+	}
+	if cmd == nil {
+		t.Error("expected cmd for clearing status message on Trash")
+	}
+}
+
+func TestGetCurrentFilePath(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024, IsSuggestedKeep: true},
+					{Path: "/a/file2.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	path := m.getCurrentFilePath()
+	if path != "" {
+		t.Errorf("expected empty path when not expanded, got %q", path)
+	}
+
+	m.expanded[0] = true
+	m.fileCursor = 0
+	path = m.getCurrentFilePath()
+	if path != "/a/file1.txt" {
+		t.Errorf("expected /a/file1.txt, got %q", path)
+	}
+
+	m.fileCursor = 1
+	path = m.getCurrentFilePath()
+	if path != "/a/file2.txt" {
+		t.Errorf("expected /a/file2.txt, got %q", path)
+	}
+}
+
+func TestGetCurrentFilePathEdgeCases(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	path := m.getCurrentFilePath()
+	if path != "" {
+		t.Errorf("expected empty path for empty groups, got %q", path)
+	}
+}
+
+func TestOpenFileRequiresExpanded(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	cmd := m.openCurrentFile()
+	if cmd == nil {
+		t.Error("expected cmd for status message when group not expanded")
+	}
+	if m.statusMsg != "Expand group to modify files" {
+		t.Errorf("expected status message, got %q", m.statusMsg)
+	}
+
+	m.statusMsg = ""
+
+	cmd = m.openCurrentFileDir()
+	if cmd == nil {
+		t.Error("expected cmd for status message when group not expanded for dir")
+	}
+	if m.statusMsg != "Expand group to modify files" {
+		t.Errorf("expected status message for dir, got %q", m.statusMsg)
+	}
+}
+
+func TestCopyPathRequiresExpanded(t *testing.T) {
+	result := &scan.ScanResult{
+		Groups: []scan.DuplicateGroup{
+			{
+				Size: 1024,
+				Files: []scan.FileInfo{
+					{Path: "/a/file1.txt", Size: 1024},
+				},
+			},
+		},
+	}
+
+	cfg := config.DefaultConfig()
+	m := NewModel(result, cfg)
+	m.ready = true
+
+	cmd := m.copyCurrentFilePath()
+	if cmd == nil {
+		t.Error("expected cmd for status message when group not expanded")
+	}
+	if m.statusMsg != "Expand group to modify files" {
+		t.Errorf("expected status message, got %q", m.statusMsg)
+	}
+}
+
+func TestNewKeyBindingsExist(t *testing.T) {
+	km := DefaultKeyMap()
+
+	if len(km.CycleAction.Keys()) == 0 {
+		t.Error("CycleAction key binding not set")
+	}
+	if len(km.ResetGroup.Keys()) == 0 {
+		t.Error("ResetGroup key binding not set")
+	}
+	if len(km.CopyPath.Keys()) == 0 {
+		t.Error("CopyPath key binding not set")
+	}
+	if len(km.OpenFile.Keys()) == 0 {
+		t.Error("OpenFile key binding not set")
+	}
+	if len(km.OpenDir.Keys()) == 0 {
+		t.Error("OpenDir key binding not set")
+	}
+}
+
+func TestShortHelpIncludesCycleAction(t *testing.T) {
+	km := DefaultKeyMap()
+	shortHelp := km.ShortHelp()
+
+	found := false
+	for _, binding := range shortHelp {
+		if binding.Help().Key == "c" {
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		t.Error("CycleAction not found in ShortHelp")
+	}
+}
+
+func TestFullHelpIncludesNewKeys(t *testing.T) {
+	km := DefaultKeyMap()
+	fullHelp := km.FullHelp()
+
+	hasFileOpsSection := false
+	for _, section := range fullHelp {
+		for _, binding := range section {
+			key := binding.Help().Key
+			if key == "Y" || key == "o" || key == "O" {
+				hasFileOpsSection = true
+			}
+		}
+	}
+
+	if !hasFileOpsSection {
+		t.Error("File operations keys not found in FullHelp")
 	}
 }

@@ -17,6 +17,11 @@ type KeyMap struct {
 	Trash         key.Binding
 	Delete        key.Binding
 	TrashAllGroup key.Binding
+	CycleAction   key.Binding
+	ResetGroup    key.Binding
+	CopyPath      key.Binding
+	OpenFile      key.Binding
+	OpenDir       key.Binding
 	Apply         key.Binding
 	Confirm       key.Binding
 	Cancel        key.Binding
@@ -68,6 +73,26 @@ func DefaultKeyMap() KeyMap {
 			key.WithKeys("T"),
 			key.WithHelp("T", "trash all except keep"),
 		),
+		CycleAction: key.NewBinding(
+			key.WithKeys("c"),
+			key.WithHelp("c", "cycle keep/trash/delete"),
+		),
+		ResetGroup: key.NewBinding(
+			key.WithKeys("r"),
+			key.WithHelp("r", "reset to defaults"),
+		),
+		CopyPath: key.NewBinding(
+			key.WithKeys("Y"),
+			key.WithHelp("Y", "copy path"),
+		),
+		OpenFile: key.NewBinding(
+			key.WithKeys("o"),
+			key.WithHelp("o", "open file"),
+		),
+		OpenDir: key.NewBinding(
+			key.WithKeys("O"),
+			key.WithHelp("O", "open directory"),
+		),
 		Apply: key.NewBinding(
 			key.WithKeys("a"),
 			key.WithHelp("a", "apply actions"),
@@ -116,14 +141,15 @@ func DefaultKeyMap() KeyMap {
 }
 
 func (k KeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Expand, k.Trash, k.Apply, k.Help, k.Quit}
+	return []key.Binding{k.Up, k.Down, k.Expand, k.Trash, k.CycleAction, k.Apply, k.Help, k.Quit}
 }
 
 func (k KeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Up, k.Down, k.PageUp, k.PageDown, k.Home, k.End},
 		{k.Expand, k.NextFile, k.PrevFile},
-		{k.Keep, k.Trash, k.Delete, k.TrashAllGroup},
+		{k.Keep, k.Trash, k.Delete, k.CycleAction, k.TrashAllGroup, k.ResetGroup},
+		{k.CopyPath, k.OpenFile, k.OpenDir},
 		{k.Apply, k.Help, k.Quit},
 	}
 }

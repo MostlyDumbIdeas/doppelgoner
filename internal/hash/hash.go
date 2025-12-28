@@ -3,7 +3,6 @@ package hash
 import (
 	"context"
 	goerrors "errors"
-	"os"
 	"sync"
 	"time"
 
@@ -105,30 +104,9 @@ func WithFileLimit(ctx context.Context, fn func() error) error {
 }
 
 func CategorizeError(err error) errors.Category {
-	if err == nil {
-		return errors.ErrInternal
-	}
-
-	if os.IsNotExist(err) {
-		return errors.ErrNotExist
-	}
-
-	if os.IsPermission(err) {
-		return errors.ErrPermission
-	}
-
-	if cat, ok := categorizeErrno(err); ok {
-		return cat
-	}
-
-	return errors.ErrIO
+	return errors.CategorizeError(err)
 }
 
 func WrapError(path string, err error) errors.ScanError {
-	return errors.ScanError{
-		Path:     path,
-		Category: CategorizeError(err),
-		Err:      err,
-		Time:     time.Now(),
-	}
+	return errors.WrapError(path, err)
 }
