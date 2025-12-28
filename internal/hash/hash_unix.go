@@ -3,40 +3,40 @@
 package hash
 
 import (
-	"errors"
+	goerrors "errors"
 	"syscall"
 
-	"github.com/MostlyDumbIdeas/doppelgoner/internal/scan"
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/errors"
 )
 
 func isTooManyFilesError(err error) bool {
 	var errno syscall.Errno
-	if errors.As(err, &errno) {
+	if goerrors.As(err, &errno) {
 		return errno == syscall.EMFILE || errno == syscall.ENFILE
 	}
 	return false
 }
 
-func categorizeErrno(err error) (scan.ErrorCategory, bool) {
+func categorizeErrno(err error) (errors.Category, bool) {
 	var errno syscall.Errno
-	if !errors.As(err, &errno) {
-		return scan.ErrIO, false
+	if !goerrors.As(err, &errno) {
+		return errors.ErrIO, false
 	}
 
 	switch errno {
 	case syscall.EMFILE, syscall.ENFILE:
-		return scan.ErrTooManyOpen, true
+		return errors.ErrTooManyOpen, true
 	case syscall.ENOSPC:
-		return scan.ErrNoSpace, true
+		return errors.ErrNoSpace, true
 	case syscall.EXDEV:
-		return scan.ErrCrossDevice, true
+		return errors.ErrCrossDevice, true
 	case syscall.EIO:
-		return scan.ErrIO, true
+		return errors.ErrIO, true
 	case syscall.EACCES, syscall.EPERM:
-		return scan.ErrPermission, true
+		return errors.ErrPermission, true
 	case syscall.ENOENT:
-		return scan.ErrNotExist, true
+		return errors.ErrNotExist, true
 	}
 
-	return scan.ErrIO, false
+	return errors.ErrIO, false
 }

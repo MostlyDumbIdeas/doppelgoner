@@ -3,10 +3,10 @@
 package hash
 
 import (
-	"errors"
+	goerrors "errors"
 	"syscall"
 
-	"github.com/MostlyDumbIdeas/doppelgoner/internal/scan"
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/errors"
 )
 
 const (
@@ -19,28 +19,28 @@ const (
 
 func isTooManyFilesError(err error) bool {
 	var errno syscall.Errno
-	if errors.As(err, &errno) {
+	if goerrors.As(err, &errno) {
 		return errno == ERROR_TOO_MANY_OPEN_FILES || errno == ERROR_NO_MORE_FILES
 	}
 	return false
 }
 
-func categorizeErrno(err error) (scan.ErrorCategory, bool) {
+func categorizeErrno(err error) (errors.Category, bool) {
 	var errno syscall.Errno
-	if !errors.As(err, &errno) {
-		return scan.ErrIO, false
+	if !goerrors.As(err, &errno) {
+		return errors.ErrIO, false
 	}
 
 	switch errno {
 	case ERROR_TOO_MANY_OPEN_FILES, ERROR_NO_MORE_FILES:
-		return scan.ErrTooManyOpen, true
+		return errors.ErrTooManyOpen, true
 	case ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL:
-		return scan.ErrNoSpace, true
+		return errors.ErrNoSpace, true
 	case syscall.ERROR_ACCESS_DENIED:
-		return scan.ErrPermission, true
+		return errors.ErrPermission, true
 	case syscall.ERROR_FILE_NOT_FOUND, syscall.ERROR_PATH_NOT_FOUND:
-		return scan.ErrNotExist, true
+		return errors.ErrNotExist, true
 	}
 
-	return scan.ErrIO, false
+	return errors.ErrIO, false
 }

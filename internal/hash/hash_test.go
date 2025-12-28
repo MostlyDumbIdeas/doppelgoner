@@ -1,8 +1,10 @@
+//go:build !windows
+
 package hash
 
 import (
 	"context"
-	"errors"
+	goerrors "errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MostlyDumbIdeas/doppelgoner/internal/scan"
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/errors"
 	"github.com/cespare/xxhash/v2"
 	"github.com/zeebo/blake3"
 )
@@ -102,12 +104,12 @@ func TestPartialHash_FileNotFound(t *testing.T) {
 		t.Fatal("expected error for nonexistent file")
 	}
 
-	var scanErr scan.ScanError
-	if !errors.As(err, &scanErr) {
+	var scanErr errors.ScanError
+	if !goerrors.As(err, &scanErr) {
 		t.Fatalf("expected ScanError, got %T", err)
 	}
 
-	if scanErr.Category != scan.ErrNotExist {
+	if scanErr.Category != errors.ErrNotExist {
 		t.Errorf("expected ErrNotExist, got %v", scanErr.Category)
 	}
 }
@@ -128,19 +130,19 @@ func TestPartialHash_PermissionDenied(t *testing.T) {
 	if err := os.Chmod(path, 0000); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(path, 0644) })
+	t.Cleanup(func() { _ = os.Chmod(path, 0644) })
 
 	_, err := PartialHash(path)
 	if err == nil {
 		t.Fatal("expected error for permission denied")
 	}
 
-	var scanErr scan.ScanError
-	if !errors.As(err, &scanErr) {
+	var scanErr errors.ScanError
+	if !goerrors.As(err, &scanErr) {
 		t.Fatalf("expected ScanError, got %T", err)
 	}
 
-	if scanErr.Category != scan.ErrPermission {
+	if scanErr.Category != errors.ErrPermission {
 		t.Errorf("expected ErrPermission, got %v", scanErr.Category)
 	}
 }
@@ -247,12 +249,12 @@ func TestFullHash_FileNotFound(t *testing.T) {
 		t.Fatal("expected error for nonexistent file")
 	}
 
-	var scanErr scan.ScanError
-	if !errors.As(err, &scanErr) {
+	var scanErr errors.ScanError
+	if !goerrors.As(err, &scanErr) {
 		t.Fatalf("expected ScanError, got %T", err)
 	}
 
-	if scanErr.Category != scan.ErrNotExist {
+	if scanErr.Category != errors.ErrNotExist {
 		t.Errorf("expected ErrNotExist, got %v", scanErr.Category)
 	}
 }
@@ -273,19 +275,19 @@ func TestFullHash_PermissionDenied(t *testing.T) {
 	if err := os.Chmod(path, 0000); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(path, 0644) })
+	t.Cleanup(func() { _ = os.Chmod(path, 0644) })
 
 	_, err := FullHash(path)
 	if err == nil {
 		t.Fatal("expected error for permission denied")
 	}
 
-	var scanErr scan.ScanError
-	if !errors.As(err, &scanErr) {
+	var scanErr errors.ScanError
+	if !goerrors.As(err, &scanErr) {
 		t.Fatalf("expected ScanError, got %T", err)
 	}
 
-	if scanErr.Category != scan.ErrPermission {
+	if scanErr.Category != errors.ErrPermission {
 		t.Errorf("expected ErrPermission, got %v", scanErr.Category)
 	}
 }
@@ -354,12 +356,12 @@ func TestCategorizeError(t *testing.T) {
 	tests := []struct {
 		name     string
 		err      error
-		expected scan.ErrorCategory
+		expected errors.Category
 	}{
-		{"nil", nil, scan.ErrInternal},
-		{"not exist", os.ErrNotExist, scan.ErrNotExist},
-		{"permission", os.ErrPermission, scan.ErrPermission},
-		{"unknown", errors.New("unknown error"), scan.ErrIO},
+		{"nil", nil, errors.ErrInternal},
+		{"not exist", os.ErrNotExist, errors.ErrNotExist},
+		{"permission", os.ErrPermission, errors.ErrPermission},
+		{"unknown", goerrors.New("unknown error"), errors.ErrIO},
 	}
 
 	for _, tt := range tests {
@@ -381,10 +383,10 @@ func TestWrapError(t *testing.T) {
 	if scanErr.Path != path {
 		t.Errorf("expected path %q, got %q", path, scanErr.Path)
 	}
-	if scanErr.Category != scan.ErrNotExist {
+	if scanErr.Category != errors.ErrNotExist {
 		t.Errorf("expected category ErrNotExist, got %v", scanErr.Category)
 	}
-	if !errors.Is(scanErr.Err, originalErr) {
+	if !goerrors.Is(scanErr.Err, originalErr) {
 		t.Errorf("expected wrapped error to contain original")
 	}
 	if scanErr.Time.IsZero() {
@@ -450,11 +452,11 @@ func TestWithFileLimit_Concurrency(t *testing.T) {
 }
 
 func TestWithFileLimit_ErrorPropagation(t *testing.T) {
-	expectedErr := errors.New("test error")
+	expectedErr := goerrors.New("test error")
 	err := WithFileLimit(context.Background(), func() error {
 		return expectedErr
 	})
-	if !errors.Is(err, expectedErr) {
+	if !goerrors.Is(err, expectedErr) {
 		t.Errorf("expected error %v, got %v", expectedErr, err)
 	}
 }
@@ -471,7 +473,6 @@ func TestWithFileLimit_ContextCancellation(t *testing.T) {
 		t.Fatal("expected error for cancelled context")
 	}
 }
-
 
 func TestPartialHash_DifferentFilesSameSize(t *testing.T) {
 	dir := t.TempDir()

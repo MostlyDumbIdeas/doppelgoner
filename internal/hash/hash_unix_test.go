@@ -4,30 +4,30 @@ package hash
 
 import (
 	"context"
-	"errors"
+	goerrors "errors"
 	"fmt"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/MostlyDumbIdeas/doppelgoner/internal/scan"
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/errors"
 )
 
 func TestCategorizeError_Unix(t *testing.T) {
 	tests := []struct {
 		name     string
 		err      error
-		expected scan.ErrorCategory
+		expected errors.Category
 	}{
-		{"EMFILE", syscall.EMFILE, scan.ErrTooManyOpen},
-		{"ENFILE", syscall.ENFILE, scan.ErrTooManyOpen},
-		{"ENOSPC", syscall.ENOSPC, scan.ErrNoSpace},
-		{"EXDEV", syscall.EXDEV, scan.ErrCrossDevice},
-		{"EIO", syscall.EIO, scan.ErrIO},
-		{"EACCES", syscall.EACCES, scan.ErrPermission},
-		{"EPERM", syscall.EPERM, scan.ErrPermission},
-		{"ENOENT", syscall.ENOENT, scan.ErrNotExist},
+		{"EMFILE", syscall.EMFILE, errors.ErrTooManyOpen},
+		{"ENFILE", syscall.ENFILE, errors.ErrTooManyOpen},
+		{"ENOSPC", syscall.ENOSPC, errors.ErrNoSpace},
+		{"EXDEV", syscall.EXDEV, errors.ErrCrossDevice},
+		{"EIO", syscall.EIO, errors.ErrIO},
+		{"EACCES", syscall.EACCES, errors.ErrPermission},
+		{"EPERM", syscall.EPERM, errors.ErrPermission},
+		{"ENOENT", syscall.ENOENT, errors.ErrNotExist},
 	}
 
 	for _, tt := range tests {
@@ -49,7 +49,7 @@ func TestIsTooManyFilesError_Unix(t *testing.T) {
 		{"EMFILE", syscall.EMFILE, true},
 		{"ENFILE", syscall.ENFILE, true},
 		{"other errno", syscall.ENOENT, false},
-		{"regular error", errors.New("test"), false},
+		{"regular error", goerrors.New("test"), false},
 		{"nil", nil, false},
 	}
 
@@ -154,12 +154,12 @@ func TestIsTooManyFilesError_WrappedErrno(t *testing.T) {
 
 func TestCategorizeError_WrappedErrno(t *testing.T) {
 	wrapped := fmt.Errorf("disk full: %w", syscall.ENOSPC)
-	if CategorizeError(wrapped) != scan.ErrNoSpace {
+	if CategorizeError(wrapped) != errors.ErrNoSpace {
 		t.Error("expected wrapped ENOSPC to be categorized as ErrNoSpace")
 	}
 
 	wrappedPerm := fmt.Errorf("access denied: %w", syscall.EACCES)
-	if CategorizeError(wrappedPerm) != scan.ErrPermission {
+	if CategorizeError(wrappedPerm) != errors.ErrPermission {
 		t.Error("expected wrapped EACCES to be categorized as ErrPermission")
 	}
 }

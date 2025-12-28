@@ -3,6 +3,8 @@ package scan
 import (
 	"fmt"
 	"time"
+
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/errors"
 )
 
 type FileInfo struct {
@@ -84,53 +86,19 @@ func (a FileAction) String() string {
 	}
 }
 
-type ErrorCategory int
+type ErrorCategory = errors.Category
 
 const (
-	ErrPermission ErrorCategory = iota
-	ErrNotExist
-	ErrIO
-	ErrTooManyOpen
-	ErrNoSpace
-	ErrCrossDevice
-	ErrInternal
+	ErrPermission  = errors.ErrPermission
+	ErrNotExist    = errors.ErrNotExist
+	ErrIO          = errors.ErrIO
+	ErrTooManyOpen = errors.ErrTooManyOpen
+	ErrNoSpace     = errors.ErrNoSpace
+	ErrCrossDevice = errors.ErrCrossDevice
+	ErrInternal    = errors.ErrInternal
 )
 
-func (c ErrorCategory) String() string {
-	switch c {
-	case ErrPermission:
-		return "permission denied"
-	case ErrNotExist:
-		return "file not found"
-	case ErrIO:
-		return "I/O error"
-	case ErrTooManyOpen:
-		return "too many open files"
-	case ErrNoSpace:
-		return "no space left"
-	case ErrCrossDevice:
-		return "cross-device operation"
-	case ErrInternal:
-		return "internal error"
-	default:
-		return "unknown error"
-	}
-}
-
-type ScanError struct {
-	Path     string
-	Category ErrorCategory
-	Err      error
-	Time     time.Time
-}
-
-func (e ScanError) Error() string {
-	return fmt.Sprintf("%s: %s: %v", e.Category, e.Path, e.Err)
-}
-
-func (e ScanError) Unwrap() error {
-	return e.Err
-}
+type ScanError = errors.ScanError
 
 type ExecutionError struct {
 	Path     string

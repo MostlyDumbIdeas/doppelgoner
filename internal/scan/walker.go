@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -57,7 +58,7 @@ func (w *Walker) Walk(ctx context.Context, progress chan<- ScanProgress) ([]File
 
 func (w *Walker) WalkWithErrors(ctx context.Context, progress chan<- ScanProgress) WalkResult {
 	files := make([]FileInfo, 0, initialFilesCapacity)
-	var errors []ScanError
+	var scanErrors []ScanError
 	visited := make(map[devInode]string)
 	var filesScanned int
 	var bytesScanned int64
@@ -80,7 +81,7 @@ func (w *Walker) WalkWithErrors(ctx context.Context, progress chan<- ScanProgres
 
 	collectError := func(path string, err error) {
 		category := categorizeError(err)
-		errors = append(errors, ScanError{
+		scanErrors = append(scanErrors, ScanError{
 			Path:     path,
 			Category: category,
 			Err:      err,
@@ -203,18 +204,18 @@ func (w *Walker) WalkWithErrors(ctx context.Context, progress chan<- ScanProgres
 			return nil
 		})
 
-		if err != nil && err != context.Canceled {
+		if err != nil && !errors.Is(err, context.Canceled) {
 			collectError(absRoot, err)
 		}
 
 		if ctx.Err() != nil {
-			return WalkResult{Files: files, Errors: errors}
+			return WalkResult{Files: files, Errors: scanErrors}
 		}
 	}
 
 	sendProgress("")
 
-	return WalkResult{Files: files, Errors: errors}
+	return WalkResult{Files: files, Errors: scanErrors}
 }
 
 func (w *Walker) shouldIgnore(name string) bool {

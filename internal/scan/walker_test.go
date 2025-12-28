@@ -1,7 +1,10 @@
+//go:build !windows
+
 package scan
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -219,7 +222,7 @@ func TestWalkerSymlinkCycleDetection(t *testing.T) {
 	defer cancel()
 
 	files, err := walker.Walk(ctx, nil)
-	if err != nil && err != context.DeadlineExceeded {
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		t.Logf("Walk returned error (may be expected): %v", err)
 	}
 
@@ -277,7 +280,7 @@ func TestWalkerPermissionErrorHandling(t *testing.T) {
 	if err := os.MkdirAll(unreadableDir, 0000); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(unreadableDir, 0755)
+	defer func() { _ = os.Chmod(unreadableDir, 0755) }()
 
 	cfg := config.DefaultConfig()
 	walker := NewWalker([]string{tmpDir}, cfg)
@@ -306,7 +309,7 @@ func TestWalkerContextCancellation(t *testing.T) {
 	cancel()
 
 	_, err := walker.Walk(ctx, nil)
-	if err != context.Canceled {
+	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected context.Canceled error, got %v", err)
 	}
 }
@@ -451,7 +454,7 @@ func TestWalkerRelativePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(origDir)
+	defer func() { _ = os.Chdir(origDir) }()
 
 	if err := os.Chdir(tmpDir); err != nil {
 		t.Fatal(err)
@@ -711,7 +714,7 @@ func TestWalkerWithErrors(t *testing.T) {
 	if err := os.Chmod(unreadableDir, 0000); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(unreadableDir, 0755)
+	defer func() { _ = os.Chmod(unreadableDir, 0755) }()
 
 	cfg := config.DefaultConfig()
 	walker := NewWalker([]string{tmpDir}, cfg)

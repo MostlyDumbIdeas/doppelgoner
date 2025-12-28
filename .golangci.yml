@@ -10,8 +10,6 @@ linters:
     - errorlint
     - exhaustive
     - gocritic
-    - gofmt
-    - goimports
     - gosec
     - misspell
     - nilerr

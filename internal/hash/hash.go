@@ -2,12 +2,12 @@ package hash
 
 import (
 	"context"
-	"errors"
+	goerrors "errors"
 	"os"
 	"sync"
 	"time"
 
-	"github.com/MostlyDumbIdeas/doppelgoner/internal/scan"
+	"github.com/MostlyDumbIdeas/doppelgoner/internal/errors"
 )
 
 const (
@@ -101,32 +101,31 @@ func WithFileLimit(ctx context.Context, fn func() error) error {
 	if lastErr != nil {
 		return lastErr
 	}
-	return errors.New("failed to acquire file handle")
+	return goerrors.New("failed to acquire file handle")
 }
 
-
-func CategorizeError(err error) scan.ErrorCategory {
+func CategorizeError(err error) errors.Category {
 	if err == nil {
-		return scan.ErrInternal
+		return errors.ErrInternal
 	}
 
 	if os.IsNotExist(err) {
-		return scan.ErrNotExist
+		return errors.ErrNotExist
 	}
 
 	if os.IsPermission(err) {
-		return scan.ErrPermission
+		return errors.ErrPermission
 	}
 
 	if cat, ok := categorizeErrno(err); ok {
 		return cat
 	}
 
-	return scan.ErrIO
+	return errors.ErrIO
 }
 
-func WrapError(path string, err error) scan.ScanError {
-	return scan.ScanError{
+func WrapError(path string, err error) errors.ScanError {
+	return errors.ScanError{
 		Path:     path,
 		Category: CategorizeError(err),
 		Err:      err,
